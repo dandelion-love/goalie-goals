@@ -48,6 +48,7 @@ export interface PlayerState {
 export type Action =
   | { type: 'next' }
   | { type: 'rep' }
+  | { type: 'set-reps'; reps: number }
   | { type: 'praise'; cue: string }
   | { type: 'stop'; outcome: 'stopped' | 'hurt' }
   | { type: 'resume' }
@@ -136,6 +137,10 @@ export function reduce(steps: Step[], s: PlayerState, action: Action): PlayerSta
     case 'ready':
       return action.type === 'next' ? { ...s, phase: { kind: 'work', set: 1, side: 1, reps: 0 }, feedback: null } : s;
     case 'work':
+      if (action.type === 'set-reps') {
+        const target = repTarget(step.card);
+        return target && Number.isInteger(action.reps) && action.reps >= 0 && action.reps <= target ? { ...s, phase: { ...p, reps: action.reps } } : s;
+      }
       if (action.type === 'rep') {
         const target = repTarget(step.card);
         return target && p.reps < target ? { ...s, phase: { ...p, reps: p.reps + 1 } } : s;

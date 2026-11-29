@@ -1446,6 +1446,31 @@ button:active:not(:disabled) {
 }
 .card-panes .practice-card { grid-row: 1; }
 .card-panes:has(.practice-card) .player-side { grid-row: 1; }
+/* During movement, give the approved figure and the current cue the room. */
+.app:has(.player-focus:not([hidden])) .app-bar { display: none; }
+.player-focus .player-step, .player-focus .sound-toggle, .player-focus .player-side { display: none; }
+.player-focus .player-bar { justify-content: flex-end; }
+.player-focus .player-bar-actions { display: flex; width: auto; gap: var(--space-6); }
+.player-focus .player-bar-actions .safety-control:last-child { margin-left: 0; }
+.player-focus .player-panes { display: block; }
+.player-focus .practice-card .trading-card-art { flex: none; height: clamp(10rem, 35dvh, 24rem); }
+.player-focus .practice-card .trading-card-art { background: var(--surface); }
+.player-focus .practice-card .trading-card-art img { object-fit: contain; }
+.player-focus .practice-card-content .dose, .player-focus .practice-safety { display: none; }
+.player-focus .timer-time { font-size: clamp(2rem, 5dvh, 3rem); line-height: 1; }
+.player-focus .countdown { display: flex; flex-direction: row; justify-content: center; align-items: center; gap: var(--space-2); }
+.player-focus .timer-label { font-size: var(--text-md); margin: 0; }
+.player-focus .practice-card .set-cue { margin: var(--space-1) 0; text-align: center; font-size: var(--text-xl); }
+.player-focus .practice-card .player-controls { padding: 0; }
+.player-focus .practice-card .counter-value { font-size: var(--text-xl); }
+.rep-confirm { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.rep-confirm input { width: 5rem; }
+@media (orientation: landscape) and (max-height: 700px) {
+  .player-focus .practice-card .trading-card-inner { display: grid; grid-template-columns: minmax(0, 3fr) minmax(15rem, 2fr); align-items: start; }
+  .player-focus .practice-card .trading-card-nameplate { grid-column: 1 / -1; }
+  .player-focus .practice-card .trading-card-art { height: clamp(9rem, 55dvh, 24rem); }
+  .player-focus .practice-card .trading-card-persistent { min-width: 0; }
+}
 .muscle-map-compact .muscle-map-views svg { height: var(--flip-map-height); min-height: 0; }
 .focus-evidence-dialog { max-width: var(--measure-notice); max-height: var(--flip-card-height); overflow: auto; color: var(--text); background: var(--surface); }
 @media (max-height: 700px) {

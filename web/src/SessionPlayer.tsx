@@ -198,7 +198,7 @@ export function SessionPlayer({
       {/* Kept mounted while the stop screen shows, so Resume brings back the same set and timer. */}
       <section
         ref={playerRef}
-        className="player"
+        className={`player${step.kind === 'moves' || (step.kind === 'card' && (state.phase.kind === 'ready' || state.phase.kind === 'work')) ? ' player-focus' : ''}`}
         data-layout={layout}
         aria-label="Session player"
         hidden={state.stopping}
@@ -274,6 +274,7 @@ export function SessionPlayer({
             layout={layout}
             onNext={next}
             onRep={() => dispatch({ type: 'rep' })}
+            onConfirmReps={(reps) => { dispatch({ type: 'set-reps', reps }); next(); }}
             onPraise={(cue) => dispatch({ type: 'praise', cue })}
           />
         )}
@@ -354,6 +355,7 @@ function CardStep({
   layout,
   onNext,
   onRep,
+  onConfirmReps,
   onPraise,
 }: {
   card: Card;
@@ -365,13 +367,25 @@ function CardStep({
   layout: Layout;
   onNext: () => void;
   onRep: () => void;
+  onConfirmReps: (reps: number) => void;
   onPraise: (cue: string) => void;
 }) {
   const [focus, setFocus] = useState<FocusReviewData | null>(null);
   const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const [confirmingReps, setConfirmingReps] = useState(false);
+  const [actualReps, setActualReps] = useState('');
+  const [reducedMotion, setReducedMotion] = useState(() => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const instructionsId = useId();
   const instructionsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => setInstructionsOpen(false), [card.id, card.itemVersion]);
+  useEffect(() => { setConfirmingReps(false); setActualReps(''); }, [card.id, state.step, state.phase.kind, state.phase.kind === 'work' ? state.phase.set : 0, state.phase.kind === 'work' ? state.phase.side : 0]);
   useEffect(() => {
     let active = true;
     setFocus(null);
@@ -385,7 +399,7 @@ function CardStep({
   const { dose } = card;
   const sideText = dose.per_side && p.kind === 'work' ? `, side ${p.side} of 2` : '';
   // Story 112 AC2: the set's one cue, large, right above its timer or counter.
-  const cue = p.kind === 'work' ? cueForSet(card, p.set) : null;
+  const cue = p.kind === 'work' ? cueForSet(card, p.set) : p.kind === 'ready' ? cueForSet(card, 1) : null;
   const setCue = cue && (
     <p className="set-cue" aria-live="polite">
       <span className="sr-only">Cue: </span>
@@ -398,6 +412,7 @@ function CardStep({
     // Start stays first, where it always was, so the intro below it never pushes it out of view.
     controls = (
       <>
+        {setCue}
         <button type="button" className="primary session-control wide" onClick={onNext}>
           Start set 1
         </button>
@@ -435,16 +450,15 @@ function CardStep({
           </span>
           <span className="sr-only">,</span>{' '}
           <span className="counter-value">{Math.max(0, target - p.reps)}</span>{' '}
-          <span className="counter-label">{unit} left</span>
+          <span className="counter-label">{unit} {p.reps ? 'left' : 'target'}</span>
         </p>
-        <div className="actions">
-          <button type="button" className="primary session-control" onClick={onRep} disabled={p.reps >= target}>
-            +1
-          </button>
-          <button type="button" className="secondary session-control" onClick={onNext}>
-            Set done
-          </button>
-        </div>
+        {!confirmingReps ? <div className="actions"><button type="button" className="secondary session-control" onClick={() => { setActualReps(p.reps ? String(p.reps) : ''); setConfirmingReps(true); }}>Finish set</button></div> : <div className="rep-confirm">
+          <label>Actual {unit} completed <input type="number" inputMode="numeric" min="1" max={target} value={actualReps} onChange={(event) => setActualReps(event.target.value)} /></label>
+          <p>Set completion is saved; the count is not saved.</p>
+          <button type="button" className="primary session-control" disabled={actualReps === '' || !Number.isInteger(Number(actualReps)) || Number(actualReps) < 1 || Number(actualReps) > target} onClick={() => onConfirmReps(Number(actualReps))}>Confirm set</button>
+          <button type="button" className="secondary session-control" onClick={() => setConfirmingReps(false)}>Back to set</button>
+        </div>}
+        <details><summary>Count during set</summary><button type="button" className="secondary session-control" onClick={onRep} disabled={p.reps >= target}>+1</button></details>
       </>
     );
   } else if (p.kind === 'feedback') {
@@ -492,14 +506,14 @@ function CardStep({
 
   // Keep the current action before optional detail in reading order and portrait layout.
   const rung = RUNGS.find((entry) => entry.id === card.id);
+  const motionFigure = !reducedMotion && (card.id === 'wall-push-up' || card.id === 'squat-to-box') ? `${card.figureUrl}#motion` : null;
   return (
     <div className={layout === 'expanded' ? 'player-panes card-panes' : 'player-stack'}>
       <div className="player-main practice-card">
-        <TradingCard kind="Exercise" name={card.name} level={rung?.rung} series={rung?.ladder} artwork={collectionArtwork[card.id]} fallbackArtwork={card.figureUrl} hideChrome headerAction={<button ref={instructionsButton} type="button" className="secondary session-control practice-instructions-toggle" aria-label={instructionsOpen ? 'Close instructions' : 'See instructions'} aria-expanded={instructionsOpen} aria-controls={instructionsId} onClick={() => setInstructionsOpen((open) => !open)}>{instructionsOpen ? 'Close' : 'How to'}</button>} backFace={focus ? <FocusCardBack name={card.name} focus={focus} /> : undefined} persistentContent={<div className="practice-card-content"><p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
+        <TradingCard kind="Exercise" name={card.name} level={rung?.rung} series={rung?.ladder} artwork={motionFigure ?? collectionArtwork[card.id]} fallbackArtwork={card.figureUrl} artworkAlt={`Current move: ${card.name}`} hideChrome headerAction={<button ref={instructionsButton} type="button" className="secondary session-control practice-instructions-toggle" aria-label={instructionsOpen ? 'Close instructions' : 'See instructions'} aria-expanded={instructionsOpen} aria-controls={instructionsId} onClick={() => setInstructionsOpen((open) => !open)}>{instructionsOpen ? 'Close' : 'How to'}</button>} backFace={focus ? <FocusCardBack name={card.name} focus={focus} /> : undefined} persistentContent={<div className="practice-card-content"><p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
           <fieldset className="practice-control-group" disabled={instructionsOpen}><legend className="sr-only">Set controls</legend><div className="player-controls">{controls}</div></fieldset>
-          <section id={instructionsId} hidden={!instructionsOpen} aria-label={`${card.name} instructions`}>{instructionsOpen && <><p>Set controls and any timer are paused while you read.</p><DrillFigure card={card} still /><h2>Steps</h2><ol>{card.steps.map((step, index) => <li key={`${index}:${step}`}>{step}</li>)}</ol><button type="button" className="primary session-control" onClick={() => { setInstructionsOpen(false); requestAnimationFrame(() => instructionsButton.current?.focus()); }}>Done, return to set</button></>}</section>
-          <h2>Stop if</h2>
-          <ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul></div>} />
+          <section id={instructionsId} hidden={!instructionsOpen} aria-label={`${card.name} instructions`}>{instructionsOpen && <><p>Set controls and any timer are paused while you read.</p><DrillFigure card={card} still /><h2>Steps</h2><ol>{card.steps.map((step, index) => <li key={`${index}:${step}`}>{step}</li>)}</ol><h2>Stop if</h2><ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul><button type="button" className="primary session-control" onClick={() => { setInstructionsOpen(false); requestAnimationFrame(() => instructionsButton.current?.focus()); }}>Done, return to set</button></>}</section>
+          <details className="practice-safety"><summary>When to stop</summary><ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul></details></div>} />
       </div>
       <details className="player-side">
         <summary>Exercise details</summary>
