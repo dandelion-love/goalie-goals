@@ -17,6 +17,8 @@ These original AI-generated illustrations were created for this project using Op
 | `split-squat.webp` | Split squat | Original AI-generated artwork for this project |
 | `wall-chest-pass.webp` | Wall chest pass | Original AI-generated artwork for this project |
 | `wall-push-up.webp` | Wall push-up | Original AI-generated artwork for this project |
+| `set-position.webp` | Set position | Original AI-generated artwork for this project |
+| `squat-to-box-pause.webp` | Squat to box, paused | Original AI-generated artwork for this project |
 
 The nine added illustrations use the fictional keeper master and prompts in `docs/artwork/`; the exact draft hashes and independent movement review are recorded in issue 194. They are decorative; the separately approved figure and text remain the instructions.
 
@@ -41,7 +43,7 @@ The following original repository figures remain instruction aids and are used a
 | Wall chest pass | `content/figures/wall-chest-pass.svg` |
 | Wall push-up | `content/figures/wall-push-up.svg` |
 
-The archived paused-box-squat candidate has a neutral equipment placeholder at `content/progression-versions/squat/squat-to-box-pause.svg`; it does not depict the paused movement. A progression is shown only when its authorized projection is available. Dedicated movement artwork and the independently reviewed Silver focus remain outstanding.
+The archived paused-box-squat candidate has a neutral equipment placeholder at `content/progression-versions/squat/squat-to-box-pause.svg`; it does not depict the paused movement. A progression is shown only when its authorized projection is available. The independently reviewed Silver focus remains outstanding.
 
 ## Reviewed batch hashes
 
@@ -55,3 +57,7 @@ SHA-256 of the selected unmodified WebP files (see issue 194 for movement review
 - `split-squat.webp`: `997bef2b35e8fb0ac87796f0dbae03905179b4d2e21965645819ba5dec05467a`
 - `wall-chest-pass.webp`: `7fb63d11734d0ccb664c97240b91e87c6d50352931d092b84c567897360bd445`
 - `wall-push-up.webp`: `36b5ee0c286671cc8024092c9b3f20dbfec9f30038f5376b7e4c73bb20bf1f2e`
+- `set-position.webp`: `d008cc40cb365b8157bfe52bb4ddbef7afb15a66057d0c51c9b5fd0b616e5eb0`
+- `squat-to-box-pause.webp`: `5075e185982a248adafeca090cb353340d24f5e520a271918c90bfb9e2a448d6`
+
+The last two files are uncropped WebP exports of the corrected set-position and paused-box drafts, created using the keeper master and exercise briefs in `docs/artwork/`. The source PNG hashes are `bb32b7bcccd1298e80804810952d5481b61881fa4b975a9fc6f54780477b9051` and `700f8f93f4975ad3fc2cec77463d0e73405b50350ef79b756355f71abf3e6a1c`, respectively. The corrections were selected for visible forefoot contact with lifted heels and for a clear hover above the box.

@@ -11,6 +11,8 @@ import sidePlank from './assets/collection/side-plank.webp';
 import splitSquat from './assets/collection/split-squat.webp';
 import chestPass from './assets/collection/wall-chest-pass.webp';
 import wallPushUp from './assets/collection/wall-push-up.webp';
+import setPosition from './assets/collection/set-position.webp';
+import squatPause from './assets/collection/squat-to-box-pause.webp';
 
 /** Decorative original AI-generated artwork; exercise instructions remain in approved text. */
 export const collectionArtwork: Record<string, string> = {
@@ -28,4 +30,6 @@ export const collectionArtwork: Record<string, string> = {
   'split-squat': splitSquat,
   'wall-chest-pass': chestPass,
   'wall-push-up': wallPushUp,
+  'set-position': setPosition,
+  'squat-to-box-pause': squatPause,
 };
