@@ -1465,8 +1465,12 @@ button:active:not(:disabled) {
 .player-focus .practice-card .counter-value { font-size: var(--text-xl); }
 .rep-confirm { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .rep-confirm input { width: 5rem; }
+.practice-instructions:not([hidden]) { position: fixed; z-index: 4; inset: 5.5rem 1rem 1rem; overflow: auto; padding: var(--space-3); background: var(--surface); color: var(--text); border: var(--hairline) solid var(--card-line); box-shadow: var(--shadow-2); }
+.practice-instructions .drill-figure { margin: var(--space-2) auto; }
+.practice-instructions .drill-figure img { display: block; width: 100%; max-height: 38dvh; object-fit: contain; }
+.countdown-options summary { cursor: pointer; min-height: 3.5rem; display: flex; align-items: center; text-decoration: underline; }
 @media (orientation: landscape) and (max-height: 700px) {
-  .player-focus .practice-card .trading-card-inner { display: grid; grid-template-columns: minmax(0, 3fr) minmax(15rem, 2fr); align-items: start; }
+  .player-focus .practice-card .trading-card-inner { display: grid; grid-template-columns: minmax(0, 4fr) minmax(14rem, 1fr); align-items: start; }
   .player-focus .practice-card .trading-card-nameplate { grid-column: 1 / -1; }
   .player-focus .practice-card .trading-card-art { height: clamp(9rem, 55dvh, 24rem); }
   .player-focus .practice-card .trading-card-persistent { min-width: 0; }

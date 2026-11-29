@@ -372,6 +372,7 @@ function CardStep({
 }) {
   const [focus, setFocus] = useState<FocusReviewData | null>(null);
   const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const [resumeAfterInstructions, setResumeAfterInstructions] = useState(false);
   const [confirmingReps, setConfirmingReps] = useState(false);
   const [actualReps, setActualReps] = useState('');
   const [reducedMotion, setReducedMotion] = useState(() => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -386,6 +387,7 @@ function CardStep({
   const instructionsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => setInstructionsOpen(false), [card.id, card.itemVersion]);
   useEffect(() => { setConfirmingReps(false); setActualReps(''); }, [card.id, state.step, state.phase.kind, state.phase.kind === 'work' ? state.phase.set : 0, state.phase.kind === 'work' ? state.phase.side : 0]);
+  useEffect(() => setResumeAfterInstructions(false), [card.id, state.step, state.phase.kind, state.phase.kind === 'work' ? state.phase.set : 0, state.phase.kind === 'work' ? state.phase.side : 0]);
   useEffect(() => {
     let active = true;
     setFocus(null);
@@ -430,11 +432,11 @@ function CardStep({
           onDone={onNext}
           needsTaps={needsTaps}
           lastTap={lastTap}
-          frozen={frozen || instructionsOpen}
+          frozen={frozen || instructionsOpen || resumeAfterInstructions}
+          compactControls
+          extraControls={<button type="button" className="secondary session-control" onClick={onNext}>End set</button>}
         />
-        <button type="button" className="secondary session-control wide" onClick={onNext}>
-          End set
-        </button>
+        {resumeAfterInstructions && <button type="button" className="primary session-control" onClick={() => setResumeAfterInstructions(false)}>Resume timer</button>}
       </>
     );
   } else if (p.kind === 'work') {
@@ -510,9 +512,9 @@ function CardStep({
   return (
     <div className={layout === 'expanded' ? 'player-panes card-panes' : 'player-stack'}>
       <div className="player-main practice-card">
-        <TradingCard kind="Exercise" name={card.name} level={rung?.rung} series={rung?.ladder} artwork={motionFigure ?? collectionArtwork[card.id]} fallbackArtwork={card.figureUrl} artworkAlt={`Current move: ${card.name}`} hideChrome headerAction={<button ref={instructionsButton} type="button" className="secondary session-control practice-instructions-toggle" aria-label={instructionsOpen ? 'Close instructions' : 'See instructions'} aria-expanded={instructionsOpen} aria-controls={instructionsId} onClick={() => setInstructionsOpen((open) => !open)}>{instructionsOpen ? 'Close' : 'How to'}</button>} backFace={focus ? <FocusCardBack name={card.name} focus={focus} /> : undefined} persistentContent={<div className="practice-card-content"><p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
+        <TradingCard kind="Exercise" name={card.name} level={rung?.rung} series={rung?.ladder} artwork={motionFigure ?? collectionArtwork[card.id]} fallbackArtwork={card.figureUrl} artworkAlt={`Current move: ${card.name}`} hideChrome headerAction={<button ref={instructionsButton} type="button" className="secondary session-control practice-instructions-toggle" aria-label={instructionsOpen ? 'Close instructions' : 'See instructions'} aria-expanded={instructionsOpen} aria-controls={instructionsId} onClick={() => { if (!instructionsOpen && p.kind === 'work' && dose.kind === 'hold') setResumeAfterInstructions(true); setInstructionsOpen((open) => !open); }}>{instructionsOpen ? 'Close' : 'How to'}</button>} backFace={focus ? <FocusCardBack name={card.name} focus={focus} /> : undefined} persistentContent={<div className="practice-card-content"><p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
           <fieldset className="practice-control-group" disabled={instructionsOpen}><legend className="sr-only">Set controls</legend><div className="player-controls">{controls}</div></fieldset>
-          <section id={instructionsId} hidden={!instructionsOpen} aria-label={`${card.name} instructions`}>{instructionsOpen && <><p>Set controls and any timer are paused while you read.</p><DrillFigure card={card} still /><h2>Steps</h2><ol>{card.steps.map((step, index) => <li key={`${index}:${step}`}>{step}</li>)}</ol><h2>Stop if</h2><ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul><button type="button" className="primary session-control" onClick={() => { setInstructionsOpen(false); requestAnimationFrame(() => instructionsButton.current?.focus()); }}>Done, return to set</button></>}</section>
+          <section className="practice-instructions" id={instructionsId} hidden={!instructionsOpen} aria-label={`${card.name} instructions`}>{instructionsOpen && <><button type="button" className="primary session-control" onClick={() => { setInstructionsOpen(false); requestAnimationFrame(() => instructionsButton.current?.focus()); }}>Done, return to set</button><p>Set controls and any timer are paused while you read.</p><DrillFigure card={card} still /><h2>Steps</h2><ol>{card.steps.map((step, index) => <li key={`${index}:${step}`}>{step}</li>)}</ol><h2>Stop if</h2><ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul></>}</section>
           <details className="practice-safety"><summary>When to stop</summary><ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul></details></div>} />
       </div>
       <details className="player-side">

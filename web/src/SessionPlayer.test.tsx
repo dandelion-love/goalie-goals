@@ -82,16 +82,19 @@ it('holds the timed set while instructions are open and resumes the same timer',
   vi.useFakeTimers();
   render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [PLANK] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
   click('Start set 1');
-  act(() => vi.advanceTimersByTime(3_000));
-  expect(screen.getByRole('button', { name: '17 left' })).toBeTruthy();
+  act(() => vi.advanceTimersByTime(17_000));
+  expect(screen.getByRole('button', { name: '3 left' })).toBeTruthy();
   click('See instructions');
   act(() => vi.advanceTimersByTime(30_000));
-  expect(screen.getByRole('button', { name: '17 left' }).matches(':disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: '3 left' }).matches(':disabled')).toBe(true);
   expect(screen.getByRole('region', { name: `${PLANK.name} instructions` })).toBeTruthy();
   click('Done, return to set');
-  expect(screen.getByRole('button', { name: '17 left' }).matches(':disabled')).toBe(false);
+  expect(screen.getByRole('button', { name: '3 left' }).matches(':disabled')).toBe(false);
+  act(() => vi.advanceTimersByTime(30_000));
+  expect(screen.getByRole('button', { name: '3 left' })).toBeTruthy();
+  click('Resume timer');
   act(() => vi.advanceTimersByTime(1_000));
-  expect(screen.getByRole('button', { name: '16 left' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '2 left' })).toBeTruthy();
 });
 
 it('keeps the counted reps and set unchanged after reading the steps', () => {
