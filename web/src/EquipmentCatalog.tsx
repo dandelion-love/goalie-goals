@@ -27,7 +27,7 @@ function isEquipmentExercise(value: unknown): value is EquipmentExercise {
     && dossier.sources.every((s) => !!s && Number.isInteger(s.n) && typeof s.title === 'string' && (s.url === null || (typeof s.url === 'string' && s.url.startsWith('https://'))));
   const needs = e.needs as Record<string, unknown> | null;
   return typeof e.id === 'string' && typeof e.name === 'string' && typeof e.why === 'string'
-    && strings(e.setup) && strings(e.cautions)
+    && strings(e.setup) && strings(e.cautions) && (e.figureUrl == null || (typeof e.figureUrl === 'string' && e.figureUrl.startsWith('/api/training/cards/')))
     && (needs === null || (typeof needs === 'object' && strings(needs.all) && Array.isArray(needs.any) && needs.any.every(strings)))
     && (dossier === null || validDossier);
 }
@@ -106,7 +106,7 @@ export function EquipmentCatalog({ fetchImpl = fetch, onChange }: { fetchImpl?: 
   if (place.item && !item) return <Card component="article" className="card"><CardContent><h2>Equipment unavailable</h2><p>This item could not be found.</p><Button onClick={() => back({ item: null, exercise: null })}>Back to equipment</Button></CardContent></Card>;
   if (item && place.exercise && !exercise) return <Card component="article" className="card"><CardContent><h2>Exercise unavailable</h2><p>This link is no longer available.</p><Button onClick={() => back({ item, exercise: null })}>Back to item</Button></CardContent></Card>;
   if (exercise && item) return <Card component="article" className="card equipment-catalog-detail"><CardContent>
-    <div className="trading-card-hero equipment-catalog-hero"><TradingCard kind="Exercise" name={exercise.name} state="Approval needs checking" summary={exercise.dossier?.headline ?? 'Benefits not available'} artwork={collectionArtwork[exercise.id]} headerAction={<IconButton aria-label="Back to item" onClick={() => back({ item, exercise: null })}><ArrowBackIcon /></IconButton>}>
+    <div className="trading-card-hero equipment-catalog-hero"><TradingCard kind="Exercise" name={exercise.name} state="Approval needs checking" summary={exercise.dossier?.headline ?? 'Benefits not available'} artwork={collectionArtwork[exercise.id]} fallbackArtwork={exercise.figureUrl} headerAction={<IconButton aria-label="Back to item" onClick={() => back({ item, exercise: null })}><ArrowBackIcon /></IconButton>}>
       <p><strong>Equipment:</strong> {equipmentIds([exercise]).filter((id) => relationship(exercise, id)).map((id) => <Button key={id} ref={(node) => { if (node) exerciseItemButtons.current.set(id, node); else exerciseItemButtons.current.delete(id); }} onClick={() => go({ item: id, exercise: null })}>{equipmentName(id)} ({relationship(exercise, id)})</Button>)}</p>
       <details><summary>Setup, cautions and sources</summary><p>{exercise.why}</p>
         {exercise.setup.length ? <><h3>Setup</h3><ul>{exercise.setup.map((s, i) => <li key={i}>{s}</li>)}</ul></> : <p>Setup is not recorded.</p>}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useCue } from './sound';
 import { useMoment } from './motion';
 
@@ -19,6 +19,8 @@ export interface CountdownProps {
   ticks?: boolean;
   /** Held from outside (the stop screen is showing): no time passes, and no cue plays, until it is false again. */
   frozen?: boolean;
+  compactControls?: boolean;
+  extraControls?: ReactNode;
 }
 
 function mmss(ms: number): string {
@@ -41,6 +43,8 @@ export function Countdown({
   lastTap: sharedTap,
   ticks = false,
   frozen = false,
+  compactControls = false,
+  extraControls,
 }: CountdownProps) {
   const [remaining, setRemaining] = useState(seconds * 1000);
   const [paused, setPaused] = useState(false);
@@ -114,13 +118,17 @@ export function Countdown({
           </p>
         )}
       </div>
-      <button ref={pauseButton} type="button" className="secondary session-control" onClick={() => {
+      {compactControls ? <details className="countdown-options"><summary>Set controls</summary><button ref={pauseButton} type="button" className="secondary session-control" onClick={() => {
+          tap();
+          if (!paused) cue('pause');
+          setPaused((p) => !p);
+        }}>{paused ? 'Resume' : 'Pause'}</button>{extraControls}</details> : <button ref={pauseButton} type="button" className="secondary session-control" onClick={() => {
           tap();
           if (!paused) cue('pause');
           setPaused((p) => !p);
         }}>
         {paused ? 'Resume' : 'Pause'}
-      </button>
+      </button>}
     </div>
   );
 }

@@ -409,13 +409,17 @@ export class TrainingService {
     const pending = await this.approvals.pending();
     const dossiers = await this.dossiers.approvedForEquipment();
     const visible = new Set([...approved, ...pending].filter((item) => item.kind === 'exercise').map((item) => versionKey(item.itemId, item.itemVersion)));
-    return [...this.content.cards.values()].flatMap((source) => {
+    const approvedVersions = new Set(approved.filter((item) => item.kind === 'exercise').map((item) => versionKey(item.itemId, item.itemVersion)));
+    const results = await Promise.all([...this.content.cards.values()].map(async (source) => {
       const snapshot = cardSnapshot(source);
-      if (!visible.has(versionKey(snapshot.itemId, snapshot.itemVersion))) return [];
+      if (!visible.has(versionKey(snapshot.itemId, snapshot.itemVersion))) return null;
       const card = source.card;
-      return [{ id: card.id, name: card.name, why: card.why, setup: Object.values(card.setup),
-        cautions: card.stop_if, needs: card.needs ?? null, dossier: dossiers.get(card.id) ?? null }];
-    });
+      const figureUrl = approvedVersions.has(versionKey(snapshot.itemId, snapshot.itemVersion)) && await this.mayShowCard(snapshot.itemVersion)
+        ? this.cardToClient(snapshot).figureUrl : null;
+      return { id: card.id, name: card.name, why: card.why, setup: Object.values(card.setup),
+        cautions: card.stop_if, needs: card.needs ?? null, dossier: dossiers.get(card.id) ?? null, figureUrl };
+    }));
+    return results.filter((item) => item !== null);
   }
 
   /** Swap in new content (an edit on disk, or a test); approvals of old versions stay with them. */

@@ -16,6 +16,15 @@ it('flips in place with focus retained and leaves the open action separate', () 
   fireEvent.click(screen.getByRole('button', { name: /Open card/ }));
   expect(open).toHaveBeenCalledOnce();
 });
+
+it('keeps active practice controls mounted while the card turns', () => {
+  render(<TradingCard kind="Exercise" name="Example" backFace={<p>Back content</p>} persistentContent={<input aria-label="Practice count" defaultValue="2" />} />);
+  const count = screen.getByRole('textbox', { name: 'Practice count' }) as HTMLInputElement;
+  fireEvent.change(count, { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Show muscles worked for Example' }));
+  expect(screen.getByRole('textbox', { name: 'Practice count' })).toBe(count);
+  expect(count.value).toBe('3');
+});
 it('does not expose a back for a locked card', () => {
   render(<TradingCard kind="Exercise" name="Locked" locked backFace={<p>Hidden</p>} />);
   expect(screen.queryByRole('button', { name: /Show muscles/ })).toBeNull();
