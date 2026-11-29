@@ -882,6 +882,17 @@ button:active:not(:disabled) {
   gap: var(--space-3);
 }
 
+/* Put the parent's choices ahead of optional exercise detail between sets. */
+.app:has(.player-feedback:not([hidden])) .app-bar,
+.player-feedback .player-step { display: none; }
+.player-feedback .practice-card .trading-card-art,
+.player-feedback .practice-card-content .dose,
+.player-feedback .practice-safety,
+.player-feedback .player-side { display: none; }
+.player-feedback .practice-card .player-controls { padding: var(--space-1); }
+.player-feedback .feedback-ask h2, .player-feedback .feedback-ask p { margin: var(--space-1) 0; }
+.player-feedback .cue-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
+
 .finish {
   display: grid;
   gap: var(--space-2);

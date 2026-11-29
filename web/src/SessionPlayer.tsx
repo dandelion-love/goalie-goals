@@ -198,7 +198,7 @@ export function SessionPlayer({
       {/* Kept mounted while the stop screen shows, so Resume brings back the same set and timer. */}
       <section
         ref={playerRef}
-        className={`player${step.kind === 'moves' || (step.kind === 'card' && (state.phase.kind === 'ready' || state.phase.kind === 'work')) ? ' player-focus' : ''}`}
+        className={`player${step.kind === 'moves' || (step.kind === 'card' && (state.phase.kind === 'ready' || state.phase.kind === 'work')) ? ' player-focus' : ''}${step.kind === 'card' && state.phase.kind === 'feedback' ? ' player-feedback' : ''}`}
         data-layout={layout}
         aria-label="Session player"
         hidden={state.stopping}
@@ -473,7 +473,7 @@ function CardStep({
           How did set {p.set} look?
         </h2>
         <p className="meta">Parent: tap a cue that looked good.</p>
-        <ParentChecks card={card} />
+        <details><summary>What to watch</summary><ParentChecks card={card} /></details>
         <div className="cue-buttons">
           {card.cues.map((cue) => (
             <button key={cue} type="button" className="primary session-control" onClick={() => onPraise(cue)}>

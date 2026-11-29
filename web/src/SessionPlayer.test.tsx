@@ -435,6 +435,7 @@ describe.each([
     click('Start set 1');
     click(endSet);
     const ask = document.querySelector<HTMLElement>('.feedback-ask')!;
+    fireEvent.click(within(ask).getByText('What to watch', { selector: 'summary' }));
     const checks = within(ask).getByRole('heading', { name: 'Watch for' }).nextElementSibling as HTMLElement;
     expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(card.parentCheck);
     // The checks are read, not tapped: the buttons are still the card's cues and Skip.
