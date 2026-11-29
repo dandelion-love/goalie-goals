@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
+import { startTransition, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 import { Countdown } from './Countdown';
 import type { Layout } from './layout';
 import {
@@ -25,9 +25,15 @@ import { loadRewards, play, Reward } from './motion';
 import { celebrate, preloadCelebration } from './celebrate';
 import { afterPaint } from './defer';
 import { DossierToggle } from './DossierScreens';
+import { TradingCard } from './CardTile';
+import { collectionArtwork } from './collectionArtwork';
+import { RUNGS } from './ladders';
+import { FocusCardBack } from './FocusCardBack';
+import { isFocusReviewData, type FocusReviewData } from './FocusReview';
 
 export interface SessionPlayerProps {
   session: Session;
+  fetchImpl?: typeof fetch;
   layout: Layout;
   wakeLock: WakeLockController;
   /** Called once when the session ends, however it ends. XP and streaks are recorded from here. */
@@ -49,7 +55,7 @@ export interface SessionPlayerProps {
 }
 
 /** The figure is version-bound. A fragment requests motion; the same approved SVG holds stills. */
-function DrillFigure({ card }: { card: Card }) {
+function DrillFigure({ card, still = false }: { card: Card; still?: boolean }) {
   const [reduced, setReduced] = useState(() =>
     typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
@@ -65,7 +71,7 @@ function DrillFigure({ card }: { card: Card }) {
   }, []);
   useEffect(() => { setFailed(false); setStillFailed(false); }, [card.figureUrl]);
   const animated = card.id === 'wall-push-up' || card.id === 'squat-to-box';
-  const src = animated && !reduced ? `${card.figureUrl}#motion` : card.figureUrl;
+  const src = animated && !reduced && !still ? `${card.figureUrl}#motion` : card.figureUrl;
   return (
     <figure className="drill-figure">
       {!failed ? <img src={src} alt={`${card.name}: how the move looks`} onError={() => setFailed(true)} /> :
@@ -81,6 +87,7 @@ export const WAKE_FALLBACK_TEXT = 'Screen may dim: tap the timer to keep it awak
 /** The ~10 minute session: warm-up, each approved card, cool-down, then a finish screen. */
 export function SessionPlayer({
   session,
+  fetchImpl = fetch,
   layout,
   wakeLock,
   onFinish,
@@ -259,6 +266,7 @@ export function SessionPlayer({
         ) : (
           <CardStep
             card={step.card}
+            fetchImpl={fetchImpl}
             state={state}
             needsTaps={needsTaps}
             lastTap={lastTap}
@@ -338,6 +346,7 @@ function MovesStep({
 
 function CardStep({
   card,
+  fetchImpl,
   state,
   needsTaps,
   lastTap,
@@ -348,6 +357,7 @@ function CardStep({
   onPraise,
 }: {
   card: Card;
+  fetchImpl: typeof fetch;
   state: PlayerState;
   needsTaps: boolean;
   lastTap: MutableRefObject<number>;
@@ -357,6 +367,20 @@ function CardStep({
   onRep: () => void;
   onPraise: (cue: string) => void;
 }) {
+  const [focus, setFocus] = useState<FocusReviewData | null>(null);
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const instructionsId = useId();
+  const instructionsButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => setInstructionsOpen(false), [card.id, card.itemVersion]);
+  useEffect(() => {
+    let active = true;
+    setFocus(null);
+    if (card.id === 'squat-to-box') void fetchImpl('/api/focus/squat-to-box', { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(async (response) => response.ok ? response.json() : Promise.reject())
+      .then((body: { focus?: unknown }) => { if (active && isFocusReviewData(body.focus)) setFocus(body.focus); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [card.id, fetchImpl]);
   const p = state.phase;
   const { dose } = card;
   const sideText = dose.per_side && p.kind === 'work' ? `, side ${p.side} of 2` : '';
@@ -391,7 +415,7 @@ function CardStep({
           onDone={onNext}
           needsTaps={needsTaps}
           lastTap={lastTap}
-          frozen={frozen}
+          frozen={frozen || instructionsOpen}
         />
         <button type="button" className="secondary session-control wide" onClick={onNext}>
           End set
@@ -457,7 +481,7 @@ function CardStep({
           onDone={onNext}
           needsTaps={needsTaps}
           lastTap={lastTap}
-          frozen={frozen}
+          frozen={frozen || instructionsOpen}
         />
         <button type="button" className="secondary session-control wide" onClick={onNext}>
           Skip rest
@@ -467,19 +491,19 @@ function CardStep({
   }
 
   // Keep the current action before optional detail in reading order and portrait layout.
+  const rung = RUNGS.find((entry) => entry.id === card.id);
   return (
     <div className={layout === 'expanded' ? 'player-panes card-panes' : 'player-stack'}>
-      <div className="player-controls">
-        {controls}
-        <h2>Stop if</h2>
-        <ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul>
-      </div>
-      <div className="player-main">
-        <DrillFigure card={card} />
-        <p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
+      <div className="player-main practice-card">
+        <TradingCard kind="Exercise" name={card.name} level={rung?.rung} series={rung?.ladder} artwork={collectionArtwork[card.id]} fallbackArtwork={card.figureUrl} hideChrome headerAction={<button ref={instructionsButton} type="button" className="secondary session-control practice-instructions-toggle" aria-label={instructionsOpen ? 'Close instructions' : 'See instructions'} aria-expanded={instructionsOpen} aria-controls={instructionsId} onClick={() => setInstructionsOpen((open) => !open)}>{instructionsOpen ? 'Close' : 'How to'}</button>} backFace={focus ? <FocusCardBack name={card.name} focus={focus} /> : undefined} persistentContent={<div className="practice-card-content"><p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
+          <fieldset className="practice-control-group" disabled={instructionsOpen}><legend className="sr-only">Set controls</legend><div className="player-controls">{controls}</div></fieldset>
+          <section id={instructionsId} hidden={!instructionsOpen} aria-label={`${card.name} instructions`}>{instructionsOpen && <><p>Set controls and any timer are paused while you read.</p><DrillFigure card={card} still /><h2>Steps</h2><ol>{card.steps.map((step, index) => <li key={`${index}:${step}`}>{step}</li>)}</ol><button type="button" className="primary session-control" onClick={() => { setInstructionsOpen(false); requestAnimationFrame(() => instructionsButton.current?.focus()); }}>Done, return to set</button></>}</section>
+          <h2>Stop if</h2>
+          <ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul></div>} />
       </div>
       <details className="player-side">
         <summary>Exercise details</summary>
+        <DrillFigure card={card} />
         <h2>Steps</h2>
         <ol>
           {card.steps.map((s) => (

@@ -3,6 +3,7 @@ import type { Dossier } from './dossier';
 export type EquipmentExercise = {
   id: string; name: string; why: string; setup: string[]; cautions: string[];
   needs: { all: string[]; any: string[][] } | null; dossier: Dossier | null;
+  figureUrl?: string | null;
 };
 
 /** Use declared requirement identifiers, never text matches or inferred links. */

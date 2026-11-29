@@ -69,6 +69,36 @@ afterEach(() => {
   setViewport(1024, 768);
 });
 
+it('holds the timed set while instructions are open and resumes the same timer', () => {
+  vi.useFakeTimers();
+  render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [PLANK] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
+  click('Start set 1');
+  act(() => vi.advanceTimersByTime(3_000));
+  expect(screen.getByRole('button', { name: '17 left' })).toBeTruthy();
+  click('See instructions');
+  act(() => vi.advanceTimersByTime(30_000));
+  expect(screen.getByRole('button', { name: '17 left' }).matches(':disabled')).toBe(true);
+  expect(screen.getByRole('region', { name: `${PLANK.name} instructions` })).toBeTruthy();
+  click('Done, return to set');
+  expect(screen.getByRole('button', { name: '17 left' }).matches(':disabled')).toBe(false);
+  act(() => vi.advanceTimersByTime(1_000));
+  expect(screen.getByRole('button', { name: '16 left' })).toBeTruthy();
+});
+
+it('keeps the counted reps and set unchanged after reading the steps', () => {
+  render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [BRIDGE] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
+  click('Start set 1');
+  click('+1');
+  click('+1');
+  expect(screen.getByText('10')).toBeTruthy();
+  click('See instructions');
+  expect(screen.getByRole('button', { name: '+1' }).matches(':disabled')).toBe(true);
+  click('Done, return to set');
+  expect(screen.getByText('10')).toBeTruthy();
+  click('+1');
+  expect(screen.getByText('9')).toBeTruthy();
+});
+
 it.each([['wall-push-up', 'Wall push-up'], ['squat-to-box', 'Squat to box']])('switches the approved %s figure to still poses and keeps the steps if the image fails', (id, name) => {
   let listener: (() => void) | undefined;
   const media = { matches: false, addEventListener: (_: string, cb: () => void) => { listener = cb; }, removeEventListener: () => {} };
@@ -222,16 +252,16 @@ describe.each(SIZES)('session player on $name', ({ width, height, layout, panes 
     );
     click('Start set 1');
     const grid = document.querySelector(`.${panes}`)!;
-    const [controls, main, side] = [...grid.children];
+    const [main, side] = [...grid.children];
+    const controls = main.querySelector('.trading-card .player-controls')!;
     expect(main.classList.contains('player-main')).toBe(true);
     expect(controls.classList.contains('player-controls')).toBe(true);
     expect(side.classList.contains('player-side')).toBe(true);
     expect(within(controls as HTMLElement).getByRole('button', { name: '20 left', description: 'Hold, set 1 of 2' })).toBeTruthy();
     expect(within(controls as HTMLElement).getByRole('button', { name: 'End set' })).toBeTruthy();
     if (layout === 'expanded') {
-      // Landscape: the drill spans the left column, so the controls start the right column.
+      // The exercise and controls share the card; notes remain alongside it.
       expect(grid.classList.contains('card-panes')).toBe(true);
-      expect(cascaded(rules, main, 'grid-row')).toBe('1 / 3');
     }
   });
 });

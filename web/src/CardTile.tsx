@@ -13,10 +13,11 @@ type TradingCardProps = {
   headerAction?: ReactNode; badge?: ReactNode; children?: ReactNode; footerContent?: ReactNode;
   hideChrome?: boolean;
   backFace?: ReactNode;
+  persistentContent?: ReactNode;
 };
 
 /** One portrait frame for collection cards and their detail heroes. */
-export function TradingCard({ name, kind, state, level, series, summary, requirements, footer, locked = false, factLabel = 'Builds', artwork, fallbackArtwork, onOpen, buttonRef, headerAction, badge, children, footerContent, hideChrome = false, backFace }: TradingCardProps) {
+export function TradingCard({ name, kind, state, level, series, summary, requirements, footer, locked = false, factLabel = 'Builds', artwork, fallbackArtwork, onOpen, buttonRef, headerAction, badge, children, footerContent, hideChrome = false, backFace, persistentContent }: TradingCardProps) {
   const [failed, setFailed] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const rank = rankForRung(level);
@@ -30,9 +31,10 @@ export function TradingCard({ name, kind, state, level, series, summary, require
         {image ? <img src={image} alt="" onError={() => setFailed((n) => n + 1)} /> : <span className="trading-card-back">{series ?? kind}{locked && <small>Locked</small>}<span className="sr-only">Artwork unavailable</span></span>}
       </div>
       {!hideChrome && <div className="trading-card-rail"><span>{kind}</span><span>{series ?? 'Collection'}</span></div>}
-      <div className="trading-card-copy">{summary && <p><strong>{kind === 'Exercise' ? `${factLabel}: ` : 'Enables: '}</strong>{summary}</p>}{requirements && <p><strong>{kind === 'Exercise' ? 'Needs: ' : 'Also needs: '}</strong>{requirements}</p>}{children}</div>
+      {(summary || requirements || children) && <div className="trading-card-copy">{summary && <p><strong>{kind === 'Exercise' ? `${factLabel}: ` : 'Enables: '}</strong>{summary}</p>}{requirements && <p><strong>{kind === 'Exercise' ? 'Needs: ' : 'Also needs: '}</strong>{requirements}</p>}{children}</div>}
       {!hideChrome && <footer className="trading-card-footer"><span>{footer ?? 'Collection'}</span>{footerContent}{state && <span className="trading-card-state">{state}</span>}</footer>}
       </>}
+      {persistentContent && <div className="trading-card-persistent">{persistentContent}</div>}
     </div>
     {onOpen && !flipped && <button type="button" className="secondary trading-card-action" ref={buttonRef} aria-label={`${kind}: ${name}.${rank ? ` ${rank.name}, level ${rank.rung}.` : ''} ${state}. Open card`} onClick={onOpen}><span className="sr-only">View</span></button>}
   </article>;

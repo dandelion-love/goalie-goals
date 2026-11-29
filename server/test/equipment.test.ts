@@ -57,10 +57,11 @@ describe('goalkeeper gloves', () => {
     const list = await training.equipmentExercises();
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: 'wall-chest-pass', needs: { all: expect.arrayContaining(['other:goalkeeper-gloves']) } });
+    expect(list[0].figureUrl).toBeNull();
     const request = (await approvals.pending()).find((r) => r.itemId === 'card-wall-chest-pass')!;
     await approvals.approve(request.id, parent);
     expect(await training.collectionExercises()).toEqual([expect.objectContaining({ id: 'wall-chest-pass', itemVersion: request.itemVersion, dossier: null })]);
-    expect((await training.equipmentExercises()).map((e) => e.id)).toEqual(['wall-chest-pass']);
+    expect(await training.equipmentExercises()).toEqual([expect.objectContaining({ id: 'wall-chest-pass', figureUrl: expect.stringContaining(encodeURIComponent(request.itemVersion)) })]);
     const changed = loadContent();
     const cards = new Map(changed.cards);
     const original = cards.get('wall-chest-pass')!;
