@@ -102,7 +102,7 @@ async function session(a: FastifyInstance, date: string): Promise<ClientSession>
 async function fill(a: FastifyInstance): Promise<ClientSession> {
   await approveAll(a);
   const mon = await session(a, MON);
-  expect((await post(a, '/api/training/started', { itemId: mon.itemId, itemVersion: mon.itemVersion })).statusCode).toBe(200);
+  expect((await post(a, '/api/training/started', { itemId: mon.itemId, itemVersion: mon.itemVersion, instanceId: 'instance-reset-0001' })).statusCode).toBe(200);
   const finish = { id: 'fin-reset-0001', date: MON, itemId: mon.itemId, itemVersion: mon.itemVersion, outcome: 'done', warmUpLogged: true, praised: [0, 1] };
   expect((await post(a, '/api/progress/sessions', finish)).statusCode).toBe(200);
   const cards = mon.cards.map((c) => ({ cardId: c.id, itemVersion: c.itemVersion, setsDone: 1, cues: [] }));

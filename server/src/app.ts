@@ -41,6 +41,10 @@ import { FirestoreProgressStore, MemoryProgressStore, ProgressService, type Prog
 import { registerProgressRoutes } from './progressRoutes.js';
 import { registerWeekRoutes } from './weekRoutes.js';
 import { FirestorePainStore, MemoryPainStore, PainService, type PainStore } from './pain.js';
+import { FirestoreReturnDraftStore } from './returnDraft.js';
+import { ReturnFlow, registerReturnRoutes, type SyntheticReturnCatalog } from './returnFlow.js';
+import { loadReviewedReturnRegistry } from './returnRegistry.js';
+import { ReturnActivation } from './returnActivation.js';
 import { registerPainRoutes } from './painRoutes.js';
 import { WeeklyPlan } from './weeklyPlan.js';
 import { FirestoreScheduleStore, MemoryScheduleStore, ScheduleService, type ScheduleStore } from './schedule.js';
@@ -138,6 +142,8 @@ export interface AppDeps {
   historyStore?: HistoryStore;
   /** Synthetic proof fixture; forbidden in production and never supplied by HTTP clients. */
   syntheticSquatProof?: () => Promise<SyntheticSquatProof | null>;
+  /** Injected exact templates for synthetic tests; never accepted in production. */
+  syntheticReturnCatalog?: SyntheticReturnCatalog;
   /** Test-only clock for progression evidence; refused in production. */
   progressionClock?: () => Date;
   /**
@@ -197,6 +203,7 @@ export async function buildApp({
   history,
   historyStore,
   syntheticSquatProof,
+  syntheticReturnCatalog,
   progressionClock,
   firestore,
   generation,
@@ -207,6 +214,7 @@ export async function buildApp({
     throw new ConfigError(`${DEV_MOCK_FLAG} is refused in production.`);
   }
   if (syntheticSquatProof && config.production) throw new ConfigError('Synthetic squat proof is refused in production.');
+  if (syntheticReturnCatalog && config.production) throw new ConfigError('Synthetic return catalog is refused in production.');
   if (progressionClock && config.production) throw new ConfigError('Synthetic progression clock is refused in production.');
   if (config.demoSeed && (config.production || !config.devMockIdentity)) {
     throw new ConfigError(`${DEMO_SEED_FLAG} needs ${DEV_MOCK_FLAG}=1 and is refused in production.`);
@@ -378,7 +386,6 @@ export async function buildApp({
     await painService.renotify();
   }
   const resetPainGate = new ResetPainGate();
-  registerPainRoutes(app, { pain: painService, roles: roleStore, gate: resetPainGate, currentGeneration: () => currentGeneration });
 
   registerEquipmentRoutes(app, equipment, roleStore, trainingService);
   registerDossierRoutes(app, { dossiers: trainingService.dossiers, approvals: approvalService, roles: roleStore, training: trainingService });
@@ -412,6 +419,21 @@ export async function buildApp({
       training: trainingService,
       clock: progressionClock,
     });
+  if (syntheticReturnCatalog && (!db || !!history || !!historyStore || !!pain || !!training || !!approvals)) throw new ConfigError('Synthetic return requires the shared Firestore household.');
+  const registry = db && !syntheticReturnCatalog ? loadReviewedReturnRegistry(config.contentRoot || defaultContentRoot(), trainingService) : undefined;
+  const returnEnabled = !!syntheticReturnCatalog || !!registry?.ready;
+  const returnDrafts = db ? new FirestoreReturnDraftStore(db) : undefined;
+  const returnActivation = db ? new ReturnActivation(db) : undefined;
+  if (returnEnabled) await returnActivation?.activate();
+  const returnFlow = db ? new ReturnFlow(db, trainingService, approvalService, painService, syntheticReturnCatalog ?? registry!.catalog, registry?.eligible, returnEnabled) : undefined;
+  const startGuard = returnFlow?.admit;
+  registerPainRoutes(app, { pain: painService, roles: roleStore, gate: resetPainGate, currentGeneration: () => currentGeneration, requireReturnDetails: async () => returnEnabled || !!(await returnActivation?.isActive()) || !!(await returnDrafts?.exists()), clearLegacy: returnDrafts ? (at, date) => returnDrafts.clearLegacyIfInactive(at, date) : undefined });
+  if (returnFlow && returnEnabled) registerReturnRoutes(app, { flow: returnFlow, roles: roleStore });
+  else if (returnActivation && returnDrafts) app.get('/api/return/status', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (await roleStore.roleFor(req.identity!.account) !== 'parent') return reply.code(403).send({ error: 'forbidden' });
+    return (await returnActivation.isActive()) || (await returnDrafts.exists()) ? reply.code(503).send({ error: 'unavailable' }) : reply.code(404).send({ error: 'not_found' });
+  });
   const focusCandidate = ownerSquatFocus(loadContent(config.contentRoot || defaultContentRoot()));
   if (focusCandidate) {
     const focusReviews = new FocusReviews(approvalService, ownerFocusVersions);
@@ -458,8 +480,8 @@ export async function buildApp({
   const activeProof = async () => { const current = await stage(); return current ? proofFor(current.index) : null; };
   const readiness = proofFor(3);
   const review = readiness && proofStore && db ? ProgressionReview.fromOwnerArchive(db, readiness, proofStore, root, 'sha256:836073df2f6a8c3c94e99bf990df658d', seriesComplete) : undefined;
-  registerTrainingRoutes(app, { training: trainingService, roles: roleStore, isPaused: () => painService.isPaused(), history: historyService, gate: resetPainGate, currentGeneration: () => currentGeneration });
-  registerHistoryRoutes(app, { history: historyService, roles: roleStore, gate: resetPainGate, isPaused: () => painService.isPaused(), currentGeneration: () => currentGeneration, syntheticSquatProof, cardApproved: approvedDose, readiness: readiness ? activeProof : undefined });
+  registerTrainingRoutes(app, { training: trainingService, roles: roleStore, isPaused: () => painService.isPaused(), returnPending: async () => (!returnEnabled && !!(await returnActivation?.isActive())) || !!(await returnDrafts?.exists()) || (returnEnabled && await painService.returnPending()), history: historyService, gate: resetPainGate, currentGeneration: () => currentGeneration, returnFlow, startGuard, db });
+  registerHistoryRoutes(app, { history: historyService, roles: roleStore, gate: resetPainGate, isPaused: () => painService.isPaused(), currentGeneration: () => currentGeneration, syntheticSquatProof, cardApproved: approvedDose, readiness: readiness ? activeProof : undefined, returnFlow });
   if (readiness && review) {
     const safetyClear = async () => {
       if (!ownPain || !proofStore || await proofStore.held() || (await painEvidenceSource(ownPain)()).anyPain) return false;
@@ -498,7 +520,7 @@ export async function buildApp({
   // Every store the app made or was given that can delete its part of the household.
   const parts: HouseholdPart[] = [];
   const doseTransitions = review && db ? { deleteAll: async () => { await deleteCollection(db, 'squatDoseTransitions'); await deleteCollection(db, 'squatDoseOffers'); trainingService.setContent(baseLibrary); } } : undefined;
-  for (const p of [own?.store, own?.audit, ownPain, ownProgress, startedStore, usedScheduleStore, historyService.store, equipment, proofStore, review, doseTransitions]) {
+  for (const p of [own?.store, own?.audit, ownPain, ownProgress, startedStore, usedScheduleStore, historyService.store, equipment, proofStore, review, doseTransitions, db ? new FirestoreReturnDraftStore(db) : undefined]) {
     if (isPart(p)) parts.push(p);
   }
   // Starting fresh keeps the parent's training days (story 121).

@@ -171,7 +171,7 @@ export function readPainReport(value: unknown): PainReport | null {
   };
 }
 
-function painData(r: PainReport): Record<string, unknown> {
+export function painData(r: PainReport): Record<string, unknown> {
   return {
     id: r.id,
     bodyArea: r.bodyArea,
@@ -367,8 +367,13 @@ export class PainService implements PauseSource {
     return (await this.status()).paused;
   }
 
+  /** A cleared report is not a completed return plan. Stay closed until one is verified. */
+  async returnPending(): Promise<boolean> {
+    return (await this.store.list()).some((report) => report.clearedAt !== null);
+  }
+
   /** Only a parent clears the pause. A keeper's attempt is refused and logged. */
-  async clear(actor: { account: string; role: Role }, date: string): Promise<PainReport[]> {
+  async clear(actor: { account: string; role: Role }, date: string, clearWithPlan?: (at: Date, date: string) => Promise<PainReport[]>): Promise<PainReport[]> {
     const status = await this.status();
     if (actor.role !== 'parent') {
       await this.audit.append({
@@ -386,7 +391,8 @@ export class PainService implements PauseSource {
       throw new PainError('forbidden', 'Only a parent can clear the pause.');
     }
     if (!status.paused) throw new PainError('not_paused', 'Training is not paused.');
-    const cleared = await this.store.clearOpen(this.clock(), date);
+    const cleared = await (clearWithPlan ?? ((at, on) => this.store.clearOpen(at, on)))(this.clock(), date);
+    if (!cleared.length) throw new PainError('not_paused', 'Training is not paused.');
     await this.audit.append({
       at: this.clock(),
       action: 'cleared',

@@ -29,7 +29,7 @@ function reportFor(role: Role, r: PainReport) {
 
 export function registerPainRoutes(
   app: FastifyInstance,
-  { pain, roles, gate, currentGeneration, clock = () => new Date() }: { pain: PainService; roles: RoleStore; gate?: ResetPainGate; currentGeneration?: () => number; clock?: () => Date },
+  { pain, roles, gate, currentGeneration, requireReturnDetails = false, clearLegacy, clock = () => new Date() }: { pain: PainService; roles: RoleStore; gate?: ResetPainGate; currentGeneration?: () => number; requireReturnDetails?: boolean | (() => Promise<boolean>); clearLegacy?: (at: Date, date: string) => Promise<PainReport[]>; clock?: () => Date },
 ): void {
   const dateOf = (value: unknown) => (typeof value === 'string' && DATE_RE.test(value) ? value : utcDate(clock()));
 
@@ -108,7 +108,10 @@ export function registerPainRoutes(
     const role = await roleOf(req, reply);
     if (!role) return reply;
     try {
-      const cleared = await pain.clear({ account: req.identity!.account, role }, dateOf(req.body?.date));
+      if (role === 'parent' && (typeof requireReturnDetails === 'function' ? await requireReturnDetails() : requireReturnDetails)) return reply.code(409).send({ error: 'return_details_required' });
+    } catch { return reply.code(503).send({ error: 'unavailable' }); }
+    try {
+      const cleared = await pain.clear({ account: req.identity!.account, role }, dateOf(req.body?.date), clearLegacy);
       return { paused: false, cleared: cleared.length };
     } catch (e) {
       return fail(reply, e);

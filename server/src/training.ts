@@ -108,6 +108,7 @@ export interface ClientSession {
   coolDown: Move[];
   /** Must be confirmed online at the start because equipment can change on another device. */
   requiresGloves?: boolean;
+  requiresOnlineStart?: boolean;
 }
 
 export interface TodayResponse {
@@ -464,6 +465,30 @@ export class TrainingService {
     };
     this.snapshots.sessions.set(snap.itemVersion, snap);
     return snap;
+  }
+
+  /** Resolve the exact version of a return template; merely resolving never approves it. */
+  async returnSession(template: SessionTemplate): Promise<ClientSession | null> {
+    const snap = this.currentSession(template);
+    return snap && await this.playable(snap) ? this.sessionToClient(snap) : null;
+  }
+
+  /** Exact approval documents to recheck in the session-start transaction. */
+  async approvalRefs(itemId: string, version: string): Promise<{ id: string; itemId: string; itemVersion: string }[] | null> {
+    const snap = this.snapshots.sessions.get(version);
+    if (!snap || snap.itemId !== itemId) return null;
+    const items = [snap, ...snap.cards];
+    const approvals = await Promise.all(items.map((item) => this.approvals.store.approvedVersion(item.itemId, item.itemVersion)));
+    if (approvals.some((approval) => !approval)) return null;
+    return approvals.map((approval) => ({ id: approval!.id, itemId: approval!.itemId, itemVersion: approval!.itemVersion }));
+  }
+
+  /** Queue a specific return template through the existing parent approval mechanism. */
+  async proposeReturn(template: SessionTemplate): Promise<ApprovalRequest | null> {
+    const snap = this.currentSession(template);
+    if (!snap) return null;
+    for (const card of snap.cards) await this.approvals.propose({ kind: 'exercise', itemId: card.itemId, content: card.content });
+    return this.approvals.propose({ kind: 'plan', itemId: snap.itemId, content: snap.content });
   }
 
   /**

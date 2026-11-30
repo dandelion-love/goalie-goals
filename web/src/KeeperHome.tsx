@@ -395,10 +395,10 @@ export function KeeperHome({
     // resumes the context the home made on idle, or, on a quick Start, makes it here: the one tap
     // that may (story 103).
     sound.unlockForStart();
-    if (session.requiresGloves) {
+    if (session.requiresGloves || session.requiresOnlineStart) {
       const event = startEvent(session, now(), true);
       equipmentStart.current = true;
-      setEquipmentMessage('Checking goalkeeper gloves…');
+      setEquipmentMessage(session.requiresOnlineStart ? 'Checking the return plan…' : 'Checking goalkeeper gloves…');
       void (fetchImpl ?? fetch)('/api/training/started', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
@@ -410,7 +410,7 @@ export function KeeperHome({
         setEquipmentMessage('');
         startTransition(() => setPlaying(session));
       }).catch(() => {
-        setEquipmentMessage('Connect to check that goalkeeper gloves are available before starting.');
+        setEquipmentMessage(session.requiresOnlineStart ? 'Connect to check the return plan before starting.' : 'Connect to check that goalkeeper gloves are available before starting.');
         setChanged((n) => n + 1);
       }).finally(() => { equipmentStart.current = false; });
       return;

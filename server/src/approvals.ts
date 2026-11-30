@@ -279,7 +279,7 @@ export const AUDIT_COLLECTION = 'auditEvents';
 
 const REQUEST_STATES: readonly RequestState[] = ['pending', 'approved', 'declined', 'expired'];
 
-function readRequest(id: string, value: unknown): ApprovalRequest | null {
+export function readRequest(id: string, value: unknown): ApprovalRequest | null {
   const r = asObject(value);
   const content = asObject(r?.content);
   if (!r || !content || typeof content.title !== 'string' || typeof content.detail !== 'string') return null;

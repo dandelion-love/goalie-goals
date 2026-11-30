@@ -6,9 +6,12 @@ import type { FastifyInstance } from 'fastify';
 import type { RoleStore } from './roles.js';
 import { DATE_RE, utcDate, type TrainingService } from './training.js';
 import type { Clock } from './approvals.js';
-import type { HistoryService } from './history.js';
+import type { HistoryService, StartGuard } from './history.js';
 import type { ResetPainGate } from './householdReset.js';
 import { GENERATION_HEADER, requestGeneration } from './generation.js';
+import type { ReturnFlow } from './returnFlow.js';
+import { APPROVALS_COLLECTION, readRequest } from './approvals.js';
+import type { FsDb } from './firestoreDb.js';
 
 export function registerTrainingRoutes(
   app: FastifyInstance,
@@ -17,8 +20,9 @@ export function registerTrainingRoutes(
     roles,
     clock = () => new Date(),
     isPaused = async () => false,
-    history, gate, currentGeneration,
-  }: { training: TrainingService; roles: RoleStore; clock?: Clock; isPaused?: () => Promise<boolean>; history?: HistoryService; gate?: ResetPainGate; currentGeneration?: () => number },
+    returnPending = async () => false,
+    history, gate, currentGeneration, returnFlow, startGuard, db,
+  }: { training: TrainingService; roles: RoleStore; clock?: Clock; isPaused?: () => Promise<boolean>; returnPending?: () => Promise<boolean>; history?: HistoryService; gate?: ResetPainGate; currentGeneration?: () => number; returnFlow?: ReturnFlow; startGuard?: StartGuard; db?: FsDb },
 ): void {
   async function allowed(account: string): Promise<boolean> {
     const role = await roles.roleFor(account);
@@ -34,6 +38,11 @@ export function registerTrainingRoutes(
     const today = await training.today(date);
     // Paused after a pain report: rest only, nothing to train, until a parent clears it.
     if (await isPaused()) return { ...today, paused: true, today: null, lastApproved: null };
+    if (await returnPending()) {
+      if ((await returnFlow?.status())?.state === 'complete') return { ...today, paused: false, returnPending: false };
+      const session = await returnFlow?.session() ?? null;
+      return { ...today, paused: false, returnPending: !session, returnStage: !!session, planned: !!session, today: session, lastApproved: null };
+    }
     return { ...today, paused: false };
   });
 
@@ -59,7 +68,25 @@ export function registerTrainingRoutes(
       try {
       if (currentGeneration && requestGeneration(req.headers[GENERATION_HEADER]) !== currentGeneration()) return reply.code(409).send({ error: 'stale_generation' });
       if (await isPaused()) return reply.code(409).send({ error: 'paused' });
-      const bind = () => typeof instanceId === 'string' ? history!.startInstance(instanceId, itemId, itemVersion, late === true, typeof date === 'string' ? date : undefined) : Promise.resolve(true);
+      const pending = await returnPending();
+      const returnState = pending ? (await returnFlow?.status())?.state : undefined;
+      const activeReturn = pending && returnState !== 'complete';
+      if (activeReturn && !returnFlow) return reply.code(409).send({ error: 'return_pending' });
+      if (activeReturn && returnState !== 'ready') return reply.code(409).send({ error: 'return_pending' });
+      if (activeReturn && (typeof instanceId !== 'string' || late === true)) return reply.code(409).send({ error: 'online_start_required' });
+      const applyGuard = !!startGuard && !!db;
+      const refs = applyGuard && late !== true ? await training.approvalRefs(itemId, itemVersion) : null;
+      if (applyGuard && late !== true && !refs) return reply.code(409).send({ error: 'not_approved' });
+      const guarded: StartGuard | undefined = applyGuard && db ? async (tx, instance) => {
+        const admitted = await startGuard(tx, instance);
+        if (!admitted.allowed) return admitted;
+        for (const ref of refs ?? []) {
+          const request = readRequest(ref.id, (await tx.get(db.collection(APPROVALS_COLLECTION).doc(ref.id))).data());
+          if (!request || request.state !== 'approved' || request.itemId !== ref.itemId || request.itemVersion !== ref.itemVersion) return { allowed: false };
+        }
+        return admitted;
+      } : undefined;
+      const bind = () => typeof instanceId === 'string' ? history!.startInstance(instanceId, itemId, itemVersion, late === true, typeof date === 'string' ? date : undefined, guarded) : guarded && db ? db.runTransaction(async (tx) => (await guarded(tx, { id: '', itemId, itemVersion, cards: [], recordId: null })).allowed) : Promise.resolve(true);
       let started = await training.markStarted(itemId, itemVersion, bind);
       let wasLate = false;
       if (!started &&
