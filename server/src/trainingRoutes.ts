@@ -9,6 +9,8 @@ import type { Clock } from './approvals.js';
 import type { HistoryService } from './history.js';
 import type { ResetPainGate } from './householdReset.js';
 import { GENERATION_HEADER, requestGeneration } from './generation.js';
+import type { ReturnGuard } from './returnGuard.js';
+import type { FsDb } from './firestoreDb.js';
 
 export function registerTrainingRoutes(
   app: FastifyInstance,
@@ -17,8 +19,8 @@ export function registerTrainingRoutes(
     roles,
     clock = () => new Date(),
     isPaused = async () => false,
-    history, gate, currentGeneration,
-  }: { training: TrainingService; roles: RoleStore; clock?: Clock; isPaused?: () => Promise<boolean>; history?: HistoryService; gate?: ResetPainGate; currentGeneration?: () => number },
+    history, gate, currentGeneration, returnGuard, db,
+  }: { training: TrainingService; roles: RoleStore; clock?: Clock; isPaused?: () => Promise<boolean>; history?: HistoryService; gate?: ResetPainGate; currentGeneration?: () => number; returnGuard?: ReturnGuard; db?: FsDb },
 ): void {
   async function allowed(account: string): Promise<boolean> {
     const role = await roles.roleFor(account);
@@ -34,6 +36,7 @@ export function registerTrainingRoutes(
     const today = await training.today(date);
     // Paused after a pain report: rest only, nothing to train, until a parent clears it.
     if (await isPaused()) return { ...today, paused: true, today: null, lastApproved: null };
+    if (await returnGuard?.blocked()) return { ...today, paused: false, returnPending: true, today: null, lastApproved: null };
     return { ...today, paused: false };
   });
 
@@ -59,7 +62,11 @@ export function registerTrainingRoutes(
       try {
       if (currentGeneration && requestGeneration(req.headers[GENERATION_HEADER]) !== currentGeneration()) return reply.code(409).send({ error: 'stale_generation' });
       if (await isPaused()) return reply.code(409).send({ error: 'paused' });
-      const bind = () => typeof instanceId === 'string' ? history!.startInstance(instanceId, itemId, itemVersion) : Promise.resolve(true);
+      if (await returnGuard?.blocked()) return reply.code(409).send({ error: 'return_pending' });
+      const guard = returnGuard ? async (tx: import('./firestoreDb.js').FsTx) => !(await returnGuard.blockedIn(tx)) : undefined;
+      const bind = () => typeof instanceId === 'string'
+        ? history!.startInstance(instanceId, itemId, itemVersion, late === true, typeof date === 'string' ? date : undefined, guard)
+        : guard && db ? db.runTransaction(guard) : Promise.resolve(true);
       let started = await training.markStarted(itemId, itemVersion, bind);
       let wasLate = false;
       if (!started &&

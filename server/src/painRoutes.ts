@@ -29,7 +29,7 @@ function reportFor(role: Role, r: PainReport) {
 
 export function registerPainRoutes(
   app: FastifyInstance,
-  { pain, roles, gate, currentGeneration, clock = () => new Date() }: { pain: PainService; roles: RoleStore; gate?: ResetPainGate; currentGeneration?: () => number; clock?: () => Date },
+  { pain, roles, gate, currentGeneration, clock = () => new Date(), returnGuard }: { pain: PainService; roles: RoleStore; gate?: ResetPainGate; currentGeneration?: () => number; clock?: () => Date; returnGuard?: import('./returnGuard.js').ReturnGuard },
 ): void {
   const dateOf = (value: unknown) => (typeof value === 'string' && DATE_RE.test(value) ? value : utcDate(clock()));
 
@@ -108,7 +108,8 @@ export function registerPainRoutes(
     const role = await roleOf(req, reply);
     if (!role) return reply;
     try {
-      const cleared = await pain.clear({ account: req.identity!.account, role }, dateOf(req.body?.date));
+      if (role === 'parent' && await returnGuard?.blocked()) return reply.code(409).send({ error: 'return_details_required' });
+      const cleared = await pain.clear({ account: req.identity!.account, role }, dateOf(req.body?.date), returnGuard ? (at, on) => returnGuard.clearLegacy(at, on) : undefined);
       return { paused: false, cleared: cleared.length };
     } catch (e) {
       return fail(reply, e);

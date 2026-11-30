@@ -170,7 +170,7 @@ export function readPainReport(value: unknown): PainReport | null {
   };
 }
 
-function painData(r: PainReport): Record<string, unknown> {
+export function painData(r: PainReport): Record<string, unknown> {
   return {
     id: r.id,
     bodyArea: r.bodyArea,
@@ -362,7 +362,7 @@ export class PainService implements PauseSource {
   }
 
   /** Only a parent clears the pause. A keeper's attempt is refused and logged. */
-  async clear(actor: { account: string; role: Role }, date: string): Promise<PainReport[]> {
+  async clear(actor: { account: string; role: Role }, date: string, guardedClear?: (at: Date, on: string) => Promise<PainReport[]>): Promise<PainReport[]> {
     const status = await this.status();
     if (actor.role !== 'parent') {
       await this.audit.append({
@@ -380,7 +380,8 @@ export class PainService implements PauseSource {
       throw new PainError('forbidden', 'Only a parent can clear the pause.');
     }
     if (!status.paused) throw new PainError('not_paused', 'Training is not paused.');
-    const cleared = await this.store.clearOpen(this.clock(), date);
+    const cleared = await (guardedClear ? guardedClear(this.clock(), date) : this.store.clearOpen(this.clock(), date));
+    if (!cleared.length) throw new PainError('not_paused', 'Training is not available for legacy clearance.');
     await this.audit.append({
       at: this.clock(),
       action: 'cleared',

@@ -23,7 +23,9 @@ import type { Role } from './roles.js';
 import type { Dose, DoseKind } from './content.js';
 import { DATE_RE, type TrainingService } from './training.js';
 import type { Outcome } from './progression.js';
-import type { FsDb } from './firestoreDb.js';
+import type { FsDb, FsTx } from './firestoreDb.js';
+import { onLocalDate } from './approvals.js';
+export type StartGuard = (tx: FsTx) => Promise<boolean>;
 
 export const OUTCOMES: readonly Outcome[] = ['done', 'stopped', 'hurt'];
 
@@ -71,13 +73,16 @@ export interface SessionInstance {
   itemVersion: string;
   cards: { cardId: string; itemVersion: string }[];
   recordId: string | null;
+  late?: boolean;
+  plannedDate?: string;
+  startedAt?: string;
 }
 
 /** The household's records. Behind an interface like the other stores. */
 export interface HistoryStore {
   /** Keep a record; false (and nothing written) when one with its id is already kept. */
   add(record: HistoryRecord): Promise<boolean>;
-  startInstance(instance: SessionInstance): Promise<boolean>;
+  startInstance(instance: SessionInstance, guard?: StartGuard): Promise<boolean>;
   addBound(record: HistoryRecord, instanceId: string): Promise<boolean>;
   /** Every record, in no set order. */
   list(): Promise<HistoryRecord[]>;
@@ -98,7 +103,8 @@ export class MemoryHistoryStore implements HistoryStore {
     return true;
   }
 
-  async startInstance(instance: SessionInstance): Promise<boolean> {
+  async startInstance(instance: SessionInstance, guard?: StartGuard): Promise<boolean> {
+    if (guard) return false;
     const old = this.#instances.get(instance.id);
     if (old) return sameInstance(old, instance);
     this.#instances.set(instance.id, structuredClone(instance));
@@ -262,11 +268,12 @@ export class FirestoreHistoryStore implements HistoryStore {
     }
   }
 
-  async startInstance(instance: SessionInstance): Promise<boolean> {
+  async startInstance(instance: SessionInstance, guard?: StartGuard): Promise<boolean> {
     const db = this.db as unknown as FsDb;
     const ref = db.collection(INSTANCE_COLLECTION).doc(instance.id);
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
+      if (guard && !await guard(tx)) return false;
       if (snap.exists) return sameInstance(snap.data() as unknown as SessionInstance, instance);
       tx.create(ref, { ...instance });
       return true;
@@ -403,11 +410,14 @@ export class HistoryService {
     this.clock = clock;
   }
 
-  async startInstance(id: string, itemId: string, itemVersion: string): Promise<boolean> {
+  async startInstance(id: string, itemId: string, itemVersion: string, late = false, plannedDate?: string, guard?: StartGuard): Promise<boolean> {
     if (!ID_RE.test(id)) return false;
     const shape = this.training.sessionCards(itemId, itemVersion);
     if (!shape) return false;
-    return this.store.startInstance({ id, itemId, itemVersion, cards: shape.cards.map(({ cardId, itemVersion: version }) => ({ cardId, itemVersion: version })), recordId: null });
+    if (plannedDate !== undefined && !DATE_RE.test(plannedDate)) return false;
+    const startedAt = this.clock();
+    const evidenceLate = late || (plannedDate !== undefined && !onLocalDate(startedAt, plannedDate));
+    return this.store.startInstance({ id, itemId, itemVersion, cards: shape.cards.map(({ cardId, itemVersion: version }) => ({ cardId, itemVersion: version })), recordId: null, late: evidenceLate, ...(plannedDate ? { plannedDate, startedAt: startedAt.toISOString() } : {}) }, guard);
   }
 
   /**
