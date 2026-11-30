@@ -24,7 +24,7 @@ import { bumpEvidenceRevision, evidenceRevisionRef, readEvidenceRevision } from 
 import type { Dose, DoseKind } from './content.js';
 import { DATE_RE, type TrainingService } from './training.js';
 import type { Outcome } from './progression.js';
-import type { FsDb } from './firestoreDb.js';
+import type { FsDb, FsTx } from './firestoreDb.js';
 import { onLocalDate } from './approvals.js';
 
 export const OUTCOMES: readonly Outcome[] = ['done', 'stopped', 'hurt'];
@@ -86,7 +86,7 @@ export interface SessionInstance {
 export interface HistoryStore {
   /** Keep a record; false (and nothing written) when one with its id is already kept. */
   add(record: HistoryRecord): Promise<boolean>;
-  startInstance(instance: SessionInstance, late?: boolean, allowCreate?: boolean): Promise<boolean>;
+  startInstance(instance: SessionInstance, late?: boolean, allowCreate?: boolean, guard?: StartGuard): Promise<boolean>;
   addBound(record: HistoryRecord, instanceId: string): Promise<boolean>;
   /** Verify the persisted instance binds this exact record and card versions. */
   isBound(record: HistoryRecord): Promise<boolean>;
@@ -98,6 +98,8 @@ export interface HistoryStore {
   /** Delete every record: the household's records go with the household. */
   deleteAll(): Promise<void>;
 }
+
+export type StartGuard = (tx: FsTx, instance: SessionInstance) => Promise<{ allowed: boolean; draftId?: string; stage?: number }>;
 
 const copy = (r: HistoryRecord): HistoryRecord => ({ ...structuredClone(r), at: new Date(r.at) });
 
@@ -112,7 +114,8 @@ export class MemoryHistoryStore implements HistoryStore {
     return true;
   }
 
-  async startInstance(instance: SessionInstance, late = false, allowCreate = true): Promise<boolean> {
+  async startInstance(instance: SessionInstance, late = false, allowCreate = true, guard?: StartGuard): Promise<boolean> {
+    if (guard) return false; // No shared transaction is available in this store.
     const old = this.#instances.get(instance.id);
     if (old) return sameInstance(old, instance);
     if (!allowCreate) return false;
@@ -300,13 +303,18 @@ export class FirestoreHistoryStore implements HistoryStore {
     });
   }
 
-  async startInstance(instance: SessionInstance, late = false, allowCreate = true): Promise<boolean> {
+  async startInstance(instance: SessionInstance, late = false, allowCreate = true, guard?: StartGuard): Promise<boolean> {
     const db = this.db as unknown as FsDb;
     const ref = db.collection(INSTANCE_COLLECTION).doc(instance.id);
     const counter = db.collection('sessionSequence').doc('counter');
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
-      if (snap.exists) return sameInstance(snap.data() as unknown as SessionInstance, instance);
+      const admission = guard ? await guard(tx, instance) : { allowed: true };
+      if (!admission.allowed) return false;
+      if (snap.exists) {
+        const existing = snap.data() as (SessionInstance & { returnDraftId?: string; returnStage?: number });
+        return sameInstance(existing, instance) && (!guard || (existing.returnDraftId === admission.draftId && existing.returnStage === admission.stage));
+      }
       if (!allowCreate) return false;
       const counterSnap = await tx.get(counter);
       const old = counterSnap.get('value');
@@ -315,7 +323,7 @@ export class FirestoreHistoryStore implements HistoryStore {
       if (!Number.isSafeInteger(sequence)) throw new Error('Session sequence exhausted');
       const revision = evidenceRevisionRef(db);
       await readEvidenceRevision(tx, revision);
-      tx.create(ref, { ...instance, sequence, late });
+      tx.create(ref, { ...instance, sequence, late, ...(admission.draftId ? { returnDraftId: admission.draftId, returnStage: admission.stage } : {}) });
       tx.set(counter, { value: sequence });
       bumpEvidenceRevision(tx, revision);
       return true;
@@ -474,14 +482,14 @@ export class HistoryService {
     this.clock = clock;
   }
 
-  async startInstance(id: string, itemId: string, itemVersion: string, late = false, plannedDate?: string): Promise<boolean> {
+  async startInstance(id: string, itemId: string, itemVersion: string, late = false, plannedDate?: string, guard?: StartGuard): Promise<boolean> {
     if (!ID_RE.test(id)) return false;
     const startedAt = this.clock();
     if (plannedDate !== undefined && !DATE_RE.test(plannedDate)) return false;
     const allowCreate = plannedDate === undefined || late || onLocalDate(startedAt, plannedDate);
     const shape = this.training.sessionCards(itemId, itemVersion);
     if (!shape) return false;
-    return this.store.startInstance({ id, itemId, itemVersion, cards: shape.cards.map(({ cardId, itemVersion: version }) => ({ cardId, itemVersion: version })), recordId: null, ...(plannedDate ? { plannedDate, startedAt: startedAt.toISOString() } : {}) }, late, allowCreate);
+    return this.store.startInstance({ id, itemId, itemVersion, cards: shape.cards.map(({ cardId, itemVersion: version }) => ({ cardId, itemVersion: version })), recordId: null, ...(plannedDate ? { plannedDate, startedAt: startedAt.toISOString() } : {}) }, late, allowCreate, guard);
   }
 
   /**

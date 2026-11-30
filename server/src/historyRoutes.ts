@@ -9,13 +9,14 @@ import type { ResetPainGate } from './householdReset.js';
 import { GENERATION_HEADER, requestGeneration } from './generation.js';
 import { evaluateSquatReadiness, type ReadinessFacts } from './squatReadiness.js';
 import type { SquatProofService } from './squatProof.js';
+import type { ReturnFlow } from './returnFlow.js';
 
 /** Test fixture only: a live authority for complete occurrence order does not yet exist. */
 export type SyntheticSquatProof = { orderedRecordIds: string[]; safety: ReadinessFacts['safety'] };
 
 export function registerHistoryRoutes(
   app: FastifyInstance,
-  { history, roles, gate, isPaused, currentGeneration, syntheticSquatProof, cardApproved, readiness }: { history: HistoryService; roles: RoleStore; gate: ResetPainGate; isPaused: () => Promise<boolean>; currentGeneration: () => number; syntheticSquatProof?: () => Promise<SyntheticSquatProof | null>; cardApproved: (version: string) => Promise<boolean>; readiness?: () => Promise<SquatProofService | null> },
+  { history, roles, gate, isPaused, currentGeneration, syntheticSquatProof, cardApproved, readiness, returnFlow }: { history: HistoryService; roles: RoleStore; gate: ResetPainGate; isPaused: () => Promise<boolean>; currentGeneration: () => number; syntheticSquatProof?: () => Promise<SyntheticSquatProof | null>; cardApproved: (version: string) => Promise<boolean>; readiness?: () => Promise<SquatProofService | null>; returnFlow?: ReturnFlow },
 ): void {
   app.post<{ Body: unknown }>('/api/history/sessions', async (req, reply) => {
     reply.header('cache-control', 'no-store');
@@ -25,6 +26,8 @@ export function registerHistoryRoutes(
     try {
       if (requestGeneration(req.headers[GENERATION_HEADER]) !== currentGeneration()) return reply.code(409).send({ error: 'stale_generation' });
       result = await history.submit(role, req.body);
+      const id = req.body && typeof req.body === 'object' && 'id' in req.body ? req.body.id : null;
+      if (returnFlow && role === 'keeper' && typeof id === 'string' && (result.ok || result.reason === 'duplicate')) await returnFlow.complete(id);
     }
     finally { gate.endWrite(); }
     if (result.ok) return { ok: true };

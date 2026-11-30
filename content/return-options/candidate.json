@@ -1,0 +1,243 @@
+{
+  "format": 1,
+  "review": "candidate",
+  "options": [
+    {
+      "stage": "technique",
+      "basis": "Set-position technique rung; existing card dose unchanged.",
+      "template": {
+        "id": "return-technique-set-position",
+        "title": "Return: set position",
+        "warmUp": [
+          {
+            "name": "March on the spot",
+            "seconds": 60,
+            "cue": "Knees up, arms swing"
+          },
+          {
+            "name": "Arm circles",
+            "seconds": 45,
+            "cue": "Small circles, then big"
+          },
+          {
+            "name": "Side steps",
+            "seconds": 60,
+            "cue": "Stay low, feet apart"
+          },
+          {
+            "name": "Leg swings, one hand on a wall",
+            "seconds": 60,
+            "cue": "Tall body, easy swing"
+          },
+          {
+            "name": "Knee hugs while walking",
+            "seconds": 45,
+            "cue": "Stand tall on the standing leg"
+          },
+          {
+            "name": "Toe taps on the spot",
+            "seconds": 30,
+            "cue": "Light and quick"
+          }
+        ],
+        "cardIds": [
+          "set-position"
+        ],
+        "coolDown": [
+          {
+            "name": "Easy walk and slow breaths",
+            "seconds": 60,
+            "cue": "Breathe out slowly"
+          }
+        ]
+      },
+      "itemId": "session-return-technique-set-position",
+      "itemVersion": "sha256:a4500d3e11968509a910d9a0c0871f83",
+      "cards": [
+        {
+          "id": "set-position",
+          "itemVersion": "sha256:3029510e35dcfac69498dbaef4e88777",
+          "dose": {
+            "kind": "reps",
+            "sets": 2,
+            "reps": 10,
+            "per_side": false,
+            "rest_s": 45,
+            "tempo": "drop on the call, hold still for 3 s"
+          }
+        }
+      ]
+    },
+    {
+      "stage": "part-volume",
+      "basis": "Subset of Quick feet, strong arms: the first two cards; their existing doses are unchanged.",
+      "template": {
+        "id": "return-part-quick-feet",
+        "title": "Return: quick feet and catch",
+        "warmUp": [
+          {
+            "name": "March on the spot",
+            "seconds": 60,
+            "cue": "Knees up, arms swing"
+          },
+          {
+            "name": "Arm circles",
+            "seconds": 45,
+            "cue": "Small circles, then big"
+          },
+          {
+            "name": "Side steps",
+            "seconds": 60,
+            "cue": "Stay low, feet apart"
+          },
+          {
+            "name": "Leg swings, one hand on a wall",
+            "seconds": 60,
+            "cue": "Tall body, easy swing"
+          },
+          {
+            "name": "Knee hugs while walking",
+            "seconds": 45,
+            "cue": "Stand tall on the standing leg"
+          },
+          {
+            "name": "Toe taps on the spot",
+            "seconds": 30,
+            "cue": "Light and quick"
+          }
+        ],
+        "cardIds": [
+          "set-position",
+          "head-height-catch"
+        ],
+        "coolDown": [
+          {
+            "name": "Easy walk and slow breaths",
+            "seconds": 60,
+            "cue": "Breathe out slowly"
+          }
+        ]
+      },
+      "itemId": "session-return-part-quick-feet",
+      "itemVersion": "sha256:256409e3e4b2d6093bd5a565f1abaa1d",
+      "cards": [
+        {
+          "id": "set-position",
+          "itemVersion": "sha256:3029510e35dcfac69498dbaef4e88777",
+          "dose": {
+            "kind": "reps",
+            "sets": 2,
+            "reps": 10,
+            "per_side": false,
+            "rest_s": 45,
+            "tempo": "drop on the call, hold still for 3 s"
+          }
+        },
+        {
+          "id": "head-height-catch",
+          "itemVersion": "sha256:49f8949068a08a1a4e61df75a5b49b41",
+          "dose": {
+            "kind": "reps",
+            "sets": 2,
+            "reps": 10,
+            "per_side": false,
+            "rest_s": 60,
+            "tempo": "catch and freeze"
+          }
+        }
+      ]
+    },
+    {
+      "stage": "plan",
+      "basis": "The existing regular session is the reference for returning to the approved plan.",
+      "template": {
+        "id": "quick-feet-strong-arms",
+        "title": "Quick feet, strong arms",
+        "warmUp": [
+          {
+            "name": "March on the spot",
+            "seconds": 60,
+            "cue": "Knees up, arms swing"
+          },
+          {
+            "name": "Arm circles",
+            "seconds": 45,
+            "cue": "Small circles, then big"
+          },
+          {
+            "name": "Side steps",
+            "seconds": 60,
+            "cue": "Stay low, feet apart"
+          },
+          {
+            "name": "Leg swings, one hand on a wall",
+            "seconds": 60,
+            "cue": "Tall body, easy swing"
+          },
+          {
+            "name": "Knee hugs while walking",
+            "seconds": 45,
+            "cue": "Stand tall on the standing leg"
+          },
+          {
+            "name": "Toe taps on the spot",
+            "seconds": 30,
+            "cue": "Light and quick"
+          }
+        ],
+        "cardIds": [
+          "set-position",
+          "head-height-catch",
+          "wall-chest-pass"
+        ],
+        "coolDown": [
+          {
+            "name": "Easy walk and slow breaths",
+            "seconds": 60,
+            "cue": "Breathe out slowly"
+          }
+        ]
+      },
+      "itemId": "session-quick-feet-strong-arms",
+      "itemVersion": "sha256:4f681bbbc58f4ce7e5fd276870b1c2da",
+      "cards": [
+        {
+          "id": "set-position",
+          "itemVersion": "sha256:3029510e35dcfac69498dbaef4e88777",
+          "dose": {
+            "kind": "reps",
+            "sets": 2,
+            "reps": 10,
+            "per_side": false,
+            "rest_s": 45,
+            "tempo": "drop on the call, hold still for 3 s"
+          }
+        },
+        {
+          "id": "head-height-catch",
+          "itemVersion": "sha256:49f8949068a08a1a4e61df75a5b49b41",
+          "dose": {
+            "kind": "reps",
+            "sets": 2,
+            "reps": 10,
+            "per_side": false,
+            "rest_s": 60,
+            "tempo": "catch and freeze"
+          }
+        },
+        {
+          "id": "wall-chest-pass",
+          "itemVersion": "sha256:7779e9d1d8e1725fb080d516b3168aed",
+          "dose": {
+            "kind": "reps",
+            "sets": 2,
+            "reps": 10,
+            "per_side": false,
+            "rest_s": 60,
+            "tempo": "push together and catch"
+          }
+        }
+      ]
+    }
+  ]
+}

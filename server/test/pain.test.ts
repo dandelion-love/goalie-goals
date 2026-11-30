@@ -176,7 +176,7 @@ describe('pain routes', () => {
     return app;
   }
 
-  it('pauses training: today offers nothing to train until the parent clears it (AC1, AC3, AC4)', async () => {
+  it('preserves ordinary clearance when staged return is inactive', async () => {
     const a = await testApp();
     const before = (await a.inject({ method: 'GET', url: '/api/training/today?date=2026-01-07', headers: as(KAI) })).json();
     expect(before.today).not.toBeNull();
@@ -200,6 +200,7 @@ describe('pain routes', () => {
     const cleared = await a.inject({ method: 'POST', url: '/api/pain/clear', headers: as(SAM), payload: { date: '2026-01-08' } });
     expect(cleared.json()).toEqual({ paused: false, cleared: 1 });
     const after = (await a.inject({ method: 'GET', url: '/api/training/today?date=2026-01-08', headers: as(KAI) })).json();
+    expect(after.paused).toBe(false);
     expect(after.today).not.toBeNull();
 
     // The audit log both roles read: the report and the clear, with roles and no note or account.
