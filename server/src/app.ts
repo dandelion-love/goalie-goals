@@ -45,6 +45,7 @@ import { FirestoreReturnDraftStore } from './returnDraft.js';
 import { ReturnFlow, registerReturnRoutes, type SyntheticReturnCatalog } from './returnFlow.js';
 import { loadReviewedReturnRegistry } from './returnRegistry.js';
 import { ReturnActivation } from './returnActivation.js';
+import { ReturnContinuation } from './returnContinuation.js';
 import { registerPainRoutes } from './painRoutes.js';
 import { WeeklyPlan } from './weeklyPlan.js';
 import { FirestoreScheduleStore, MemoryScheduleStore, ScheduleService, type ScheduleStore } from './schedule.js';
@@ -428,7 +429,7 @@ export async function buildApp({
   const returnFlow = db ? new ReturnFlow(db, trainingService, approvalService, painService, syntheticReturnCatalog ?? registry!.catalog, registry?.eligible, returnEnabled) : undefined;
   const startGuard = returnFlow?.admit;
   registerPainRoutes(app, { pain: painService, roles: roleStore, gate: resetPainGate, currentGeneration: () => currentGeneration, requireReturnDetails: async () => returnEnabled || !!(await returnActivation?.isActive()) || !!(await returnDrafts?.exists()), clearLegacy: returnDrafts ? (at, date) => returnDrafts.clearLegacyIfInactive(at, date) : undefined });
-  if (returnFlow && returnEnabled) registerReturnRoutes(app, { flow: returnFlow, roles: roleStore });
+  if (returnFlow && returnEnabled) registerReturnRoutes(app, { flow: returnFlow, roles: roleStore, gate: resetPainGate, currentGeneration: () => currentGeneration });
   else if (returnActivation && returnDrafts) app.get('/api/return/status', async (req, reply) => {
     reply.header('cache-control', 'no-store');
     if (await roleStore.roleFor(req.identity!.account) !== 'parent') return reply.code(403).send({ error: 'forbidden' });
@@ -520,7 +521,7 @@ export async function buildApp({
   // Every store the app made or was given that can delete its part of the household.
   const parts: HouseholdPart[] = [];
   const doseTransitions = review && db ? { deleteAll: async () => { await deleteCollection(db, 'squatDoseTransitions'); await deleteCollection(db, 'squatDoseOffers'); trainingService.setContent(baseLibrary); } } : undefined;
-  for (const p of [own?.store, own?.audit, ownPain, ownProgress, startedStore, usedScheduleStore, historyService.store, equipment, proofStore, review, doseTransitions, db ? new FirestoreReturnDraftStore(db) : undefined]) {
+  for (const p of [own?.store, own?.audit, ownPain, ownProgress, startedStore, usedScheduleStore, historyService.store, equipment, proofStore, review, doseTransitions, db ? new FirestoreReturnDraftStore(db) : undefined, db ? new ReturnContinuation(db) : undefined]) {
     if (isPart(p)) parts.push(p);
   }
   // Starting fresh keeps the parent's training days (story 121).

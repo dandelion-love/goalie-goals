@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import type { SessionTemplate, TrainingService } from './training.js';
 import type { SyntheticReturnCatalog } from './returnFlow.js';
 
-const OWNER_APPROVED_REGISTRY_SHA256: string | null = null;
+const OWNER_APPROVED_REGISTRY_SHA256: string | null = '0968185a9c7574a362a1cd183c2435479f829740100dbabc6f0babe09cfbd6df';
 // Enabling also needs a reviewed rollout, rollback and legacy-clearance decision.
 const ACTIVATION_ROLLOUT_APPROVED = false;
 const stages = ['technique', 'part-volume', 'plan'] as const;

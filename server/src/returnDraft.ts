@@ -1,13 +1,16 @@
 // A private draft of a return decision. This store does not approve content or authorize
 // training: a caller must still validate each exact session, the parent decision and the
 // completed steps before connecting it to an entry gate.
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { asObject, type FsDb, type FsSnap, type FsTx } from './firestoreDb.js';
 import { bumpEvidenceRevision, evidenceRevisionRef, readEvidenceRevision } from './evidenceRevision.js';
 import { PAIN_COLLECTION, PAIN_DOC, readPainReport, painData, type PainReport } from './pain.js';
 import type { Role } from './roles.js';
 import { APPROVALS_COLLECTION, readRequest } from './approvals.js';
 import { ReturnActivation } from './returnActivation.js';
+import { reportSetKey } from './returnReportKey.js';
+import { GENERATION_COLLECTION, GENERATION_DOC } from './generation.js';
+export { reportSetKey } from './returnReportKey.js';
 
 export type ReturnStage = { kind: 'technique' | 'part-volume' | 'plan'; itemId: string; itemVersion: string };
 export type ReturnDraftInput = {
@@ -29,17 +32,6 @@ function fingerprint(snap: FsSnap): string | null {
   return JSON.stringify(entries.sort(([a], [b]) => a.localeCompare(b)));
 }
 
-/** Opaque snapshot key: changing, adding or clearing any report invalidates a review form. */
-export function reportSetKey(snap: FsSnap): string | null {
-  if (!snap.exists) return null;
-  const raw = asObject(snap.data())?.reports;
-  if (!Array.isArray(raw) || !raw.length) return null;
-  const parsed = raw.map(readPainReport);
-  if (parsed.some((r) => !r) || new Set(parsed.map((r) => r!.id)).size !== parsed.length) return null;
-  const canonical = parsed.map((r) => painData(r!)).sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
-}
-
 function valid(input: ReturnDraftInput): boolean {
   if (!Number.isSafeInteger(input.restDays) || input.restDays < 0 || typeof input.professionalSeen !== 'boolean' || typeof input.keeperView !== 'string' || !input.keeperView.trim() || input.keeperView.length > 500 || !Array.isArray(input.stages) || input.stages.length !== 3) return false;
   return input.stages.every((stage, i) => stage && stage.kind === ['technique', 'part-volume', 'plan'][i] && typeof stage.itemId === 'string' && stage.itemId.length <= 200 && typeof stage.itemVersion === 'string' && stage.itemVersion.length <= 200 && (!!stage.itemId === !!stage.itemVersion));
@@ -51,6 +43,13 @@ export class FirestoreReturnDraftStore {
   /** Any persisted draft, even malformed or stale, must not be silently bypassed. */
   async exists(): Promise<boolean> {
     return (await this.db.collection('returnDraft').doc('household').get()).exists;
+  }
+
+  private async matchesGeneration(tx: FsTx, expected?: number): Promise<boolean> {
+    if (expected === undefined) return true;
+    const snap = await tx.get(this.db.collection(GENERATION_COLLECTION).doc(GENERATION_DOC));
+    const value = snap.exists ? asObject(snap.data())?.value : 0;
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value === expected;
   }
 
   /** Legacy clearance is allowed only before any instance activates staged return. */
@@ -81,13 +80,13 @@ export class FirestoreReturnDraftStore {
   }
 
   /** Clear the currently open reports and persist the parent's details as one transaction. */
-  async clearAndSave(role: Role, input: ReturnDraftInput, at: Date, on: string, expectedReportKey: string, expectedOpenIds: string[]): Promise<PainReport[]> {
+  async clearAndSave(role: Role, input: ReturnDraftInput, at: Date, on: string, expectedReportKey: string, expectedOpenIds: string[], expectedGeneration?: number): Promise<PainReport[]> {
     if (role !== 'parent' || !valid(input) || !/^[a-f0-9]{64}$/.test(expectedReportKey) || !Array.isArray(expectedOpenIds) || !expectedOpenIds.every((id) => typeof id === 'string') || new Set(expectedOpenIds).size !== expectedOpenIds.length) return [];
     const pain = this.db.collection(PAIN_COLLECTION).doc(PAIN_DOC);
     const ref = this.db.collection('returnDraft').doc('household');
     return this.db.runTransaction(async (tx) => {
       const snap = await tx.get(pain);
-      if (reportSetKey(snap) !== expectedReportKey) return [];
+      if (reportSetKey(snap) !== expectedReportKey || !await this.matchesGeneration(tx, expectedGeneration)) return [];
       const raw = asObject(snap.data())?.reports;
       if (!Array.isArray(raw)) return [];
       const parsed = raw.map(readPainReport);
@@ -136,13 +135,13 @@ export class FirestoreReturnDraftStore {
   }
 
   // The role check is repeated here so a future route cannot accidentally save as keeper.
-  async save(role: Role, input: ReturnDraftInput, expectedReportKey?: string): Promise<ReturnDraft | null> {
+  async save(role: Role, input: ReturnDraftInput, expectedReportKey?: string, expectedGeneration?: number): Promise<ReturnDraft | null> {
     if (role !== 'parent' || !valid(input)) return null;
     const pain = this.db.collection(PAIN_COLLECTION).doc(PAIN_DOC);
     const draft = this.db.collection('returnDraft').doc('household');
     return this.db.runTransaction(async (tx) => {
       const snap = await tx.get(pain);
-      if (expectedReportKey !== undefined && reportSetKey(snap) !== expectedReportKey) return null;
+      if ((expectedReportKey !== undefined && reportSetKey(snap) !== expectedReportKey) || !await this.matchesGeneration(tx, expectedGeneration)) return null;
       const painFingerprint = fingerprint(snap);
       if (!painFingerprint) return null;
       const revision = evidenceRevisionRef(this.db);
@@ -180,7 +179,7 @@ export class FirestoreReturnDraftStore {
     });
   }
 
-  async selectAndDecide(role: Role, draftId: string, index: number, choice: ReturnStage, verify: (tx: FsTx, stage: ReturnStage) => Promise<boolean>, approvalIds: string[]): Promise<boolean> {
+  async selectAndDecide(role: Role, draftId: string, index: number, choice: ReturnStage, verify: (tx: FsTx, stage: ReturnStage) => Promise<boolean>, approvalIds: string[], expectedGeneration?: number): Promise<boolean> {
     if (role !== 'parent' || !Number.isInteger(index) || index < 0 || index > 2 || choice.kind !== ['technique', 'part-volume', 'plan'][index] || !choice.itemId || !choice.itemVersion || !approvalIds.length) return false;
     return this.change(draftId, async (tx, draft) => {
       if (draft.decisions[index].approved || (index > 0 && !draft.decisions[index - 1].evidenceId)) return false;
@@ -189,7 +188,7 @@ export class FirestoreReturnDraftStore {
       draft.decisions[index].approved = true;
       draft.decisions[index].approvalIds = [...approvalIds];
       return true;
-    });
+    }, expectedGeneration);
   }
 
   async complete(role: Role, draftId: string, index: number, evidenceId: string, verify: (tx: FsTx, stage: ReturnStage, evidenceId: string) => Promise<boolean>): Promise<boolean> {
@@ -202,13 +201,13 @@ export class FirestoreReturnDraftStore {
     });
   }
 
-  private async change(id: string, apply: (tx: FsTx, draft: ReturnDraft) => Promise<boolean>): Promise<boolean> {
+  private async change(id: string, apply: (tx: FsTx, draft: ReturnDraft) => Promise<boolean>, expectedGeneration?: number): Promise<boolean> {
     const pain = this.db.collection(PAIN_COLLECTION).doc(PAIN_DOC);
     const ref = this.db.collection('returnDraft').doc('household');
     return this.db.runTransaction(async (tx) => {
       const observed = fingerprint(await tx.get(pain));
       const data = asObject((await tx.get(ref)).data());
-      if (!observed || !data || data.painFingerprint !== observed || !validDraft(data) || data.id !== id) return false;
+      if (!observed || !data || data.painFingerprint !== observed || !validDraft(data) || data.id !== id || !await this.matchesGeneration(tx, expectedGeneration)) return false;
       const revision = evidenceRevisionRef(this.db);
       await readEvidenceRevision(tx, revision);
       const draft = structuredClone(data) as ReturnDraft;

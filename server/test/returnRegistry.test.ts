@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { ApprovalService, MemoryApprovalStore, RenewableAuditLog } from '../src/approvals.js';
 import { loadContent, defaultContentRoot } from '../src/content.js';
 import { InAppNotifier } from '../src/notifier.js';
-import { verifyReturnRegistry } from '../src/returnRegistry.js';
+import { loadReviewedReturnRegistry, verifyReturnRegistry } from '../src/returnRegistry.js';
 import { TrainingService } from '../src/training.js';
 
 it('keeps candidate, missing-pin and changed content out of the reviewed registry', () => {
@@ -27,4 +27,15 @@ it('keeps candidate, missing-pin and changed content out of the reviewed registr
   training.setContent({ ...content, cards });
   expect(verified.eligible(0, verified.catalog[0][0])).toBe(false);
   expect(verifyReturnRegistry(approved, hash(approved), training).catalog.flat()).toEqual([]);
+});
+
+it('pins the owner-approved exact packet without activating production return', () => {
+  const training = new TrainingService({ content: loadContent(), approvals: new ApprovalService({ store: new MemoryApprovalStore(), audit: new RenewableAuditLog(), notifier: new InAppNotifier() }) });
+  const original = JSON.parse(readFileSync(`${defaultContentRoot()}/return-options/candidate.json`, 'utf8'));
+  const text = readFileSync(`${defaultContentRoot()}/return-options/reviewed.json`, 'utf8');
+  expect(JSON.parse(text)).toEqual({ ...original, review: 'approved' });
+  const pin = '0968185a9c7574a362a1cd183c2435479f829740100dbabc6f0babe09cfbd6df';
+  expect(createHash('sha256').update(text).digest('hex')).toBe(pin);
+  expect(verifyReturnRegistry(text, pin, training).ready).toBe(true);
+  expect(loadReviewedReturnRegistry(defaultContentRoot(), training).ready).toBe(false);
 });
