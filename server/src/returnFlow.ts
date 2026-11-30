@@ -10,14 +10,19 @@ import type { ClientSession, SessionTemplate, TrainingService } from './training
 import { PAIN_COLLECTION, PAIN_DOC, readPainReport, type PainService } from './pain.js';
 import { DATE_RE, utcDate } from './training.js';
 import { ReturnActivation } from './returnActivation.js';
+import { ReturnContinuation } from './returnContinuation.js';
+import type { ResetPainGate } from './householdReset.js';
+import { GENERATION_HEADER, requestGeneration } from './generation.js';
 
 export type SyntheticReturnCatalog = [SessionTemplate[], SessionTemplate[], SessionTemplate[]];
 const kinds = ['technique', 'part-volume', 'plan'] as const;
 
 export class ReturnFlow {
   private readonly drafts: FirestoreReturnDraftStore;
+  private readonly continuation: ReturnContinuation;
   constructor(private readonly db: FsDb, private readonly training: TrainingService, private readonly approvals: ApprovalService, private readonly pain: PainService, private readonly catalog: SyntheticReturnCatalog, private readonly eligible: (index: number, template: SessionTemplate) => boolean = () => true, private readonly enabled = true) {
     this.drafts = new FirestoreReturnDraftStore(db);
+    this.continuation = new ReturnContinuation(db);
   }
   async status() {
     const pain = await this.db.collection(PAIN_COLLECTION).doc(PAIN_DOC).get();
@@ -28,8 +33,12 @@ export class ReturnFlow {
     const parsed = reports.map(readPainReport);
     if (parsed.some((r) => !r)) return { state: 'hold', draft: null, stage: null, session: null };
     if (parsed.some((r) => !r!.clearedAt)) return { state: 'paused', reportKey: reportSetKey(pain), openReportIds: parsed.filter((r) => !r!.clearedAt).map((r) => r!.id), draft: null, stage: null, session: null };
+    if (await this.continuation.confirmed()) return { state: 'complete', draft: null, stage: null, session: null };
     const draft = await this.drafts.current();
-    if (!draft) return { state: 'hold', reportKey: reportSetKey(pain), draft: null, stage: null, session: null };
+    if (!draft) {
+      const legacy = await this.continuation.eligible();
+      return legacy ? { state: 'legacy', reportKey: legacy.reportKey, evidenceId: legacy.evidenceId, evidenceDate: legacy.date, draft: null, stage: null, session: null } : { state: 'hold', reportKey: reportSetKey(pain), draft: null, stage: null, session: null };
+    }
     const stage = draft.decisions.findIndex((d, i) => i === 2 || !d.evidenceId);
     const pending = await this.approvals.pending();
     const options = (await Promise.all(this.catalog[stage].map(async (template) => {
@@ -45,18 +54,18 @@ export class ReturnFlow {
     const option = options.find((o) => o.itemId === selected.itemId && o.itemVersion === selected.itemVersion);
     return { state: session ? (stage === 2 ? 'complete' : 'ready') : 'approval', draft: { id: draft.id, restDays: draft.restDays, professionalSeen: draft.professionalSeen, keeperView: draft.keeperView }, stage: { index: stage, kind: kinds[stage], itemId: option?.itemId ?? '', itemVersion: option?.itemVersion ?? '', requestId: option?.requestId ?? null, title: option?.title ?? '', detail: option?.detail ?? '', approved: draft.decisions[stage].approved }, options, session: stage === 2 ? null : session };
   }
-  async clearance(role: 'parent' | 'keeper', account: string, value: { restDays: number; professionalSeen: boolean; keeperView: string }, date: string, reportKey: string, openReportIds: string[]) {
+  async clearance(role: 'parent' | 'keeper', account: string, value: { restDays: number; professionalSeen: boolean; keeperView: string }, date: string, reportKey: string, openReportIds: string[], generation: number) {
     if (role !== 'parent') return false;
     const stages = kinds.map((kind) => ({ kind, itemId: '', itemVersion: '' })) as [ReturnStage, ReturnStage, ReturnStage];
     try {
       if (await this.pain.isPaused()) {
-        await this.pain.clear({ account, role }, date, (at, on) => this.drafts.clearAndSave(role, { ...value, stages }, at, on, reportKey, openReportIds));
-      } else if (openReportIds.length || !await this.drafts.save(role, { ...value, stages }, reportKey)) return false;
+        await this.pain.clear({ account, role }, date, (at, on) => this.drafts.clearAndSave(role, { ...value, stages }, at, on, reportKey, openReportIds, generation));
+      } else if (openReportIds.length || !await this.drafts.save(role, { ...value, stages }, reportKey, generation)) return false;
     } catch { return false; }
     for (const [index, templates] of this.catalog.entries()) for (const template of templates) if (this.eligible(index, template)) await this.training.proposeReturn(template);
     return true;
   }
-  async approve(role: 'parent' | 'keeper', account: string, draftId: string, index: number, itemId: string, itemVersion: string): Promise<boolean> {
+  async approve(role: 'parent' | 'keeper', account: string, draftId: string, index: number, itemId: string, itemVersion: string, generation: number): Promise<boolean> {
     if (role !== 'parent' || !Number.isInteger(index) || index < 0 || index > 2) return false;
     const current = await this.status();
     if (current.draft?.id !== draftId || current.stage?.index !== index || current.stage.approved || !current.options?.some((option) => option.itemId === itemId && option.itemVersion === itemVersion)) return false;
@@ -77,7 +86,7 @@ export class ReturnFlow {
         if (!request || request.state !== 'approved' || request.itemId !== items[i].itemId || request.itemVersion !== items[i].itemVersion) return false;
       }
       return true;
-    }, ids);
+    }, ids, generation);
   }
   async session(): Promise<ClientSession | null> {
     const status = await this.status();
@@ -87,6 +96,7 @@ export class ReturnFlow {
     // While the catalog is inactive, preserve ordinary starts only if there is no
     // persisted return record. Read it in this transaction to prevent a race.
     if (!this.enabled) return { allowed: !(await new ReturnActivation(this.db).isActiveIn(tx)) && !(await tx.get(this.db.collection('returnDraft').doc('household'))).exists };
+    if (await this.continuation.confirmedIn(tx)) return { allowed: true };
     const decision = await this.drafts.admit(tx, instance.itemId, instance.itemVersion);
     if (!decision.allowed || (!decision.draftId && !decision.completed)) return decision;
     const index = decision.completed ? 2 : decision.stage!;
@@ -98,6 +108,9 @@ export class ReturnFlow {
     });
     return eligible ? decision : { allowed: false };
   };
+  async confirmContinuation(role: 'parent' | 'keeper', account: string, reportKey: string, evidenceId: string, generation: number): Promise<boolean> {
+    return this.continuation.confirm(role, account, reportKey, evidenceId, generation);
+  }
   async complete(recordId: string): Promise<boolean> {
     const draft = await this.drafts.current();
     if (!draft) return false;
@@ -112,7 +125,7 @@ export class ReturnFlow {
   }
 }
 
-export function registerReturnRoutes(app: FastifyInstance, deps: { flow: ReturnFlow; roles: RoleStore }): void {
+export function registerReturnRoutes(app: FastifyInstance, deps: { flow: ReturnFlow; roles: RoleStore; gate: ResetPainGate; currentGeneration: () => number }): void {
   const role = async (account: string) => deps.roles.roleFor(account);
   app.get('/api/return/status', async (req, reply) => {
     reply.header('cache-control', 'no-store');
@@ -123,15 +136,34 @@ export function registerReturnRoutes(app: FastifyInstance, deps: { flow: ReturnF
     if (await role(req.identity!.account) !== 'parent') return reply.code(403).send({ error: 'forbidden' });
     const b = req.body ?? {};
     if (typeof b.restDays !== 'number' || typeof b.professionalSeen !== 'boolean' || typeof b.keeperView !== 'string' || typeof b.reportKey !== 'string' || !/^[a-f0-9]{64}$/.test(b.reportKey) || !Array.isArray(b.openReportIds) || !b.openReportIds.every((id) => typeof id === 'string')) return reply.code(400).send({ error: 'invalid' });
+    const generation = requestGeneration(req.headers[GENERATION_HEADER]);
+    if (generation === null || generation !== deps.currentGeneration()) return reply.code(409).send({ error: 'stale_generation' });
+    if (!deps.gate.beginWrite()) return reply.code(503).send({ error: 'reset_in_progress' });
     const date = typeof b.date === 'string' && DATE_RE.test(b.date) ? b.date : utcDate(new Date());
-    const result = await deps.flow.clearance('parent', req.identity!.account, { restDays: b.restDays, professionalSeen: b.professionalSeen, keeperView: b.keeperView }, date, b.reportKey, b.openReportIds);
-    return result ? { ok: true } : reply.code(409).send({ error: 'unavailable' });
+    try {
+      const result = await deps.flow.clearance('parent', req.identity!.account, { restDays: b.restDays, professionalSeen: b.professionalSeen, keeperView: b.keeperView }, date, b.reportKey, b.openReportIds, generation);
+      return result ? { ok: true } : reply.code(409).send({ error: 'unavailable' });
+    } finally { deps.gate.endWrite(); }
   });
   app.post<{ Params: { stage: string }; Body: { draftId?: unknown; itemId?: unknown; itemVersion?: unknown } }>('/api/return/stages/:stage/approve', async (req, reply) => {
     if (await role(req.identity!.account) !== 'parent') return reply.code(403).send({ error: 'forbidden' });
     const index = kinds.indexOf(req.params.stage as typeof kinds[number]);
     if (index < 0 || typeof req.body?.draftId !== 'string' || typeof req.body.itemId !== 'string' || typeof req.body.itemVersion !== 'string') return reply.code(400).send({ error: 'invalid' });
-    try { return await deps.flow.approve('parent', req.identity!.account, req.body.draftId, index, req.body.itemId, req.body.itemVersion) ? { ok: true } : reply.code(409).send({ error: 'unavailable' }); }
+    const generation = requestGeneration(req.headers[GENERATION_HEADER]);
+    if (generation === null || generation !== deps.currentGeneration()) return reply.code(409).send({ error: 'stale_generation' });
+    if (!deps.gate.beginWrite()) return reply.code(503).send({ error: 'reset_in_progress' });
+    try { return await deps.flow.approve('parent', req.identity!.account, req.body.draftId, index, req.body.itemId, req.body.itemVersion, generation) ? { ok: true } : reply.code(409).send({ error: 'unavailable' }); }
     catch { return reply.code(409).send({ error: 'unavailable' }); }
+    finally { deps.gate.endWrite(); }
+  });
+  app.post<{ Body: { reportKey?: unknown; evidenceId?: unknown } }>('/api/return/continuation', async (req, reply) => {
+    if (await role(req.identity!.account) !== 'parent') return reply.code(403).send({ error: 'forbidden' });
+    if (typeof req.body?.reportKey !== 'string' || typeof req.body.evidenceId !== 'string') return reply.code(400).send({ error: 'invalid' });
+    const generation = requestGeneration(req.headers[GENERATION_HEADER]);
+    if (generation === null || generation !== deps.currentGeneration()) return reply.code(409).send({ error: 'stale_generation' });
+    if (!deps.gate.beginWrite()) return reply.code(503).send({ error: 'reset_in_progress' });
+    try { return await deps.flow.confirmContinuation('parent', req.identity!.account, req.body.reportKey, req.body.evidenceId, generation) ? { ok: true } : reply.code(409).send({ error: 'unavailable' }); }
+    catch { return reply.code(409).send({ error: 'unavailable' }); }
+    finally { deps.gate.endWrite(); }
   });
 }

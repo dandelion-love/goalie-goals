@@ -7,8 +7,10 @@ const HEADERS = { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHt
 
 type Stage = 'technique' | 'part-volume' | 'plan';
 type ReturnStatus = {
-  state?: 'none' | 'paused' | 'hold' | 'clearance' | 'approval' | 'ready' | 'complete' | 'unavailable';
+  state?: 'none' | 'paused' | 'hold' | 'clearance' | 'approval' | 'ready' | 'complete' | 'unavailable' | 'legacy';
   reportKey?: string;
+  evidenceId?: string;
+  evidenceDate?: string;
   draft?: { id?: string } | null;
   stage?: (ReturnSessionOption & { kind: Stage; approved?: boolean }) | null;
   options?: ReturnSessionOption[];
@@ -23,6 +25,7 @@ function isOption(value: unknown): value is ReturnSessionOption {
 
 function viewOf(status: ReturnStatus, paused: boolean): ParentReturnView {
   if (paused && status.state !== 'clearance' && status.state !== 'paused') return { kind: 'hidden' };
+  if (!paused && status.state === 'legacy' && typeof status.reportKey === 'string' && typeof status.evidenceId === 'string' && typeof status.evidenceDate === 'string') return { kind: 'continuation', reportKey: status.reportKey, evidenceId: status.evidenceId, date: status.evidenceDate };
   if (status.state === 'clearance' || (paused && status.state === 'paused') || (!paused && status.state === 'hold' && !status.draft)) {
     return { kind: 'clearance', reportKey: status.reportKey ?? 'return', paused };
   }
@@ -96,6 +99,7 @@ export function ParentReturnInbox({
       onApprove={(stage, option) => write('/api/return/stages/' + stage + '/approve', {
         draftId: status?.draft?.id, itemId: option.itemId, itemVersion: option.itemVersion,
       })}
+      onContinue={(reportKey, evidenceId) => write('/api/return/continuation', { reportKey, evidenceId })}
     />
     {view.kind === 'waiting' && <Button onClick={() => void load()}>Refresh return status</Button>}
   </>;

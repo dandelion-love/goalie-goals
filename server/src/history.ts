@@ -193,7 +193,7 @@ function instanceMatches(i: SessionInstance, r: HistoryRecord): boolean {
   return i.itemId === r.itemId && i.itemVersion === r.itemVersion && (i.plannedDate === undefined || i.plannedDate === r.date) &&
     JSON.stringify(i.cards) === JSON.stringify(r.cards.map(({ cardId, itemVersion }) => ({ cardId, itemVersion })));
 }
-function readInstance(id: string, value: unknown): SessionInstance | null {
+export function readInstance(id: string, value: unknown): SessionInstance | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   if (!ID_RE.test(id) || v.id !== id || typeof v.itemId !== 'string' || typeof v.itemVersion !== 'string' ||

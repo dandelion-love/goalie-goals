@@ -1,6 +1,6 @@
 # Candidate return options for content review
 
-Status: **unapproved candidate**. The runtime registry is empty until the exact packet receives independent content review, an owner decision and a pinned approved manifest. The keeper must also have the relevant exact card and session versions approved by a parent. This packet is not clearance for an individual.
+Status: **owner-approved project content, inactive**. `reviewed.json` has the same session contents as the independently reviewed candidate; only its review status changed. The independently reviewed source packet's SHA-256 is `be02ba0659fd24d2daa2703748bae0e6eb1f168e97dae44845183a0275bf9679`; the normalized `candidate.json` is semantically identical. The approved `reviewed.json` SHA-256 is `0968185a9c7574a362a1cd183c2435479f829740100dbabc6f0babe09cfbd6df`. The parent must separately approve the relevant exact card and session versions. This packet is not clearance for an individual.
 
 The exact templates, card versions and unchanged card doses are in `candidate.json`.
 
@@ -14,6 +14,6 @@ Only one candidate is proposed for each reduced stage. The current library has n
 
 ## Activation and rollback boundary
 
-The owner-approved registry pin is unset, so production retains the existing pause and clearance behavior. Once a reviewed catalog is activated, a durable shared marker makes guard-capable instances without that catalog fail closed. This marker is monotonic and survives a household reset; a later catalog loss does not silently restore legacy clearance.
+The registry is pinned but activation remains disabled, so production retains the existing pause and clearance behavior. Once a reviewed catalog is activated, a durable shared marker makes guard-capable instances without that catalog fail closed. This marker is monotonic and survives a household reset; a later catalog loss does not silently restore legacy clearance.
 
-The marker cannot protect against an older server version that predates the guard. Before any production activation, all serving instances must run a guard-capable version, and an independently reviewed deployment and rollback procedure must prevent traffic returning to older versions. This candidate does not authorize activation or decide how retained clearances migrate. A production rollout of the marker and catalog must address both boundaries separately.
+The marker cannot protect against an older server version that predates the guard. Before any production activation, all serving instances must run a guard-capable version, and an independently reviewed deployment and rollback procedure must prevent traffic returning to older versions. Owner policy permits parent-confirmed continuation only where records establish training resumed after a pre-feature clearance; new reports invalidate it. Live activation remains separate from this content decision.

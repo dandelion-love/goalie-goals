@@ -32,16 +32,18 @@ export interface ReturnClearance {
 export type ParentReturnView =
   | { kind: 'hidden' }
   | { kind: 'clearance'; reportKey: string; paused: boolean }
+  | { kind: 'continuation'; reportKey: string; evidenceId: string; date: string }
   | { kind: 'selection'; stage: Stage; options: ReturnSessionOption[] }
   | { kind: 'waiting'; stage: Exclude<Stage, 'plan'>; title: string }
   | { kind: 'finished' };
 
 export function ParentReturnPanel({
-  view, onClear, onApprove,
+  view, onClear, onApprove, onContinue,
 }: {
   view: ParentReturnView;
   onClear: (decision: ReturnClearance) => Promise<void>;
   onApprove: (stage: Stage, option: ReturnSessionOption) => Promise<void>;
+  onContinue: (reportKey: string, evidenceId: string) => Promise<void>;
 }) {
   const heading = useId();
   if (view.kind === 'hidden') return null;
@@ -49,11 +51,30 @@ export function ParentReturnPanel({
     <section className="card" aria-labelledby={heading}>
       <h2 id={heading}>Return to training</h2>
       {view.kind === 'clearance' && <ClearanceForm key={view.reportKey} paused={view.paused} save={onClear} />}
+      {view.kind === 'continuation' && <ContinuationChoice key={view.reportKey} view={view} save={onContinue} useStages={onClear} />}
       {view.kind === 'selection' && <ApproveStage key={view.stage} stage={view.stage} options={view.options} save={onApprove} />}
       {view.kind === 'waiting' && <p role="status">Waiting for the keeper to complete {view.title}.</p>}
       {view.kind === 'finished' && <p role="status">Return to the regular plan approved.</p>}
     </section>
   );
+}
+
+function ContinuationChoice({ view, save, useStages }: { view: Extract<ParentReturnView, { kind: 'continuation' }>; save: (reportKey: string, evidenceId: string) => Promise<void>; useStages: (decision: ReturnClearance) => Promise<void> }) {
+  const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
+  const [staged, setStaged] = useState(false);
+  const once = useOneAtATime();
+  if (staged) return <ClearanceForm paused={false} save={useStages} />;
+  return <div className="pain-form">
+    <p>A completed training session on {view.date} was recorded after an earlier clearance. Confirm whether training had already resumed.</p>
+    <p>A new report will pause training and require a new return decision.</p>
+    {failed && <p role="alert">The decision could not be saved. Refresh and check the current status.</p>}
+    <SavingAnnouncer pending={busy} />
+    <Button variant="primary" disabled={busy} onClick={() => void once(async () => {
+      setBusy(true); setFailed(false);
+      try { await save(view.reportKey, view.evidenceId); } catch { setFailed(true); } finally { setBusy(false); }
+    })}>{busy ? SAVING : 'Confirm training had resumed'}</Button>
+    <Button disabled={busy} onClick={() => setStaged(true)}>Use staged return instead</Button>
+  </div>;
 }
 
 function ClearanceForm({ paused, save }: { paused: boolean; save: (decision: ReturnClearance) => Promise<void> }) {

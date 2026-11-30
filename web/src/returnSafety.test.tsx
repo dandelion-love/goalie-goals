@@ -1,5 +1,5 @@
-import { afterEach, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TodayPanel } from './LessonPath';
 import { LocalOfflineStore } from './offline';
 import { fetchToday } from './training';
@@ -26,4 +26,29 @@ it('does not offer legacy clearance when staged return is unavailable after acti
   render(<ParentReturnInbox fetchImpl={fetcher} paused openReportIds={['fixture-report']} refresh={0} pauseItem={(allowClear) => <button disabled={!allowClear}>Clear pause</button>} />);
   expect(await screen.findByText('Training is temporarily unavailable. Please try again later.')).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Clear pause' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('requires an explicit parent confirmation and sends the exact report and evidence references', async () => {
+  let confirmed = false;
+  const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    if (init?.method === 'POST') { confirmed = true; return new Response('{}', { status: 200 }); }
+    return new Response(JSON.stringify(confirmed ? { state: 'complete' } : { state: 'legacy', reportKey: 'fixture-report-key', evidenceId: 'fixture-evidence', evidenceDate: '2026-01-03' }), { status: 200 });
+  }) as unknown as typeof fetch;
+  render(<ParentReturnInbox fetchImpl={fetcher} paused={false} openReportIds={[]} refresh={0} pauseItem={() => null} />);
+  const confirm = await screen.findByRole('button', { name: 'Confirm training had resumed' });
+  expect(confirmed).toBe(false);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(confirmed).toBe(true));
+  const call = vi.mocked(fetcher).mock.calls.find(([, init]) => init?.method === 'POST');
+  expect(call?.[0]).toBe('/api/return/continuation');
+  expect(JSON.parse(String(call?.[1]?.body))).toEqual({ reportKey: 'fixture-report-key', evidenceId: 'fixture-evidence' });
+  expect(await screen.findByText('Return to the regular plan approved.')).toBeTruthy();
+});
+
+it('lets the parent choose a staged return instead of confirming continuation', async () => {
+  const fetcher = vi.fn(async () => new Response(JSON.stringify({ state: 'legacy', reportKey: 'fixture-report-key', evidenceId: 'fixture-evidence', evidenceDate: '2026-01-03' }), { status: 200 })) as unknown as typeof fetch;
+  render(<ParentReturnInbox fetchImpl={fetcher} paused={false} openReportIds={[]} refresh={0} pauseItem={() => null} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Use staged return instead' }));
+  expect(await screen.findByLabelText(/Rest days taken/)).toBeTruthy();
+  expect(vi.mocked(fetcher).mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true);
 });
