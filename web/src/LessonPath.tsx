@@ -151,6 +151,7 @@ function TodayBody({
   disabled?: boolean;
 }) {
   if (today.paused) return <p className="done-today">Training is paused until your parent clears it. Rest today.</p>;
+  if (today.returnPending) return <p className="done-today">Training is on hold. Ask your parent to check your return plan.</p>;
   if (doneToday)
     return (
       <div className="done-today" role="status">

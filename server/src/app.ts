@@ -41,6 +41,7 @@ import { registerProgressRoutes } from './progressRoutes.js';
 import { registerWeekRoutes } from './weekRoutes.js';
 import { FirestorePainStore, MemoryPainStore, PainService, type PainStore } from './pain.js';
 import { registerPainRoutes } from './painRoutes.js';
+import { ReturnGuard } from './returnGuard.js';
 import { WeeklyPlan } from './weeklyPlan.js';
 import { FirestoreScheduleStore, MemoryScheduleStore, ScheduleService, type ScheduleStore } from './schedule.js';
 import { registerScheduleRoutes } from './scheduleRoutes.js';
@@ -358,7 +359,14 @@ export async function buildApp({
     await painService.renotify();
   }
   const resetPainGate = new ResetPainGate();
-  registerPainRoutes(app, { pain: painService, roles: roleStore, gate: resetPainGate, currentGeneration: () => currentGeneration });
+  const returnGuard = db ? new ReturnGuard(db) : undefined;
+  registerPainRoutes(app, { pain: painService, roles: roleStore, gate: resetPainGate, currentGeneration: () => currentGeneration, returnGuard });
+  if (returnGuard) app.get('/api/return/status', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const role = await roleStore.roleFor(req.identity!.account);
+    if (role !== 'parent' && role !== 'keeper') return reply.code(403).send({ error: 'forbidden' });
+    return (await returnGuard.blocked()) ? reply.code(503).send({ error: 'unavailable' }) : reply.code(404).send({ error: 'not_found' });
+  });
 
   registerEquipmentRoutes(app, equipment, roleStore, trainingService);
   registerDossierRoutes(app, { dossiers: trainingService.dossiers, approvals: approvalService, roles: roleStore, training: trainingService });
@@ -391,7 +399,7 @@ export async function buildApp({
       store: historyStore ?? (db ? new FirestoreHistoryStore(db) : new MemoryHistoryStore()),
       training: trainingService,
     });
-  registerTrainingRoutes(app, { training: trainingService, roles: roleStore, isPaused: () => painService.isPaused(), history: historyService, gate: resetPainGate, currentGeneration: () => currentGeneration });
+  registerTrainingRoutes(app, { training: trainingService, roles: roleStore, isPaused: () => painService.isPaused(), history: historyService, gate: resetPainGate, currentGeneration: () => currentGeneration, returnGuard, db });
   registerHistoryRoutes(app, { history: historyService, roles: roleStore, gate: resetPainGate, isPaused: () => painService.isPaused(), currentGeneration: () => currentGeneration });
 
   // Every store the app made or was given that can delete its part of the household.
