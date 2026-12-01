@@ -19,7 +19,7 @@ const wake: WakeLockController = {
   subscribe: () => () => {},
 };
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = clickPlayerAction;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 afterEach(cleanup);
@@ -178,7 +178,7 @@ describe('AC3 and AC4: minutes left in the player', () => {
     expect(line.closest('.player-step')).not.toBeNull();
     expect(line.closest('.player-bar-actions')).toBeNull();
     const actions = document.querySelector('.player-bar-actions')!;
-    expect([...actions.querySelectorAll('.safety-control')].map((b) => b.textContent)).toEqual(['Something hurts', 'Stop']);
+    expect(within(actions as HTMLElement).getByRole('button', { name: 'Stop, report pain' })).toBeTruthy();
   });
 
   it('a copy saved before the server sent card seconds shows the steps only', () => {
@@ -188,3 +188,4 @@ describe('AC3 and AC4: minutes left in the player', () => {
     expect(left()).toBeUndefined();
   });
 });
+import { clickPlayerAction } from './testPlayerActions';
