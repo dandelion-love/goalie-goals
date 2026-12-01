@@ -63,7 +63,7 @@ const wake: WakeLockController = {
   subscribe: () => () => {},
 };
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = clickPlayerAction;
 
 afterEach(() => {
   cleanup();
@@ -949,3 +949,4 @@ describe('cue work where there is no scheduler.postTask (Safari on the iPad, sto
     forgetCues(8000);
   });
 });
+import { clickPlayerAction } from './testPlayerActions';

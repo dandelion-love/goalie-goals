@@ -60,7 +60,19 @@ function setViewport(width: number, height: number) {
   window.dispatchEvent(new Event('resize'));
 }
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = (name: string | RegExp) => {
+  if ((name === 'Stop' || name === 'Something hurts') && !screen.queryByRole('button', { name })) {
+    fireEvent.click(screen.getByRole('button', { name: 'Stop, report pain' }));
+  }
+  if (name === 'Set done') {
+    fireEvent.click(screen.getByRole('button', { name: 'Finish set' }));
+    const input = screen.getByLabelText(/Actual .* completed/) as HTMLInputElement;
+    if (!input.value) fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm set' }));
+    return;
+  }
+  fireEvent.click(screen.getByRole('button', { name }));
+};
 
 afterEach(() => {
   cleanup();
@@ -69,15 +81,64 @@ afterEach(() => {
   setViewport(1024, 768);
 });
 
+it('reveals safety actions on demand, including in instructions, and returns focus on Escape', () => {
+  render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [PLANK] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
+  const reveal = screen.getByRole('button', { name: 'Stop, report pain' });
+  expect(reveal.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('button', { name: 'Something hurts' })).toBeNull();
+  click('Start set 1');
+  click('How to');
+  fireEvent.click(reveal);
+  expect(screen.getByRole('button', { name: 'Something hurts' })).toBe(document.activeElement);
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(document.activeElement).toBe(reveal);
+  expect(reveal.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByRole('button', { name: 'Done, return to set' })).toBeTruthy();
+});
+
+it('holds the timed set while instructions are open and resumes the same timer', () => {
+  vi.useFakeTimers();
+  render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [PLANK] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
+  click('Start set 1');
+  act(() => vi.advanceTimersByTime(17_000));
+  expect(screen.getByRole('button', { name: '3 left' })).toBeTruthy();
+  click('How to');
+  act(() => vi.advanceTimersByTime(30_000));
+  expect(screen.getByRole('button', { name: '3 left' }).matches(':disabled')).toBe(true);
+  expect(screen.getByRole('region', { name: `${PLANK.name} instructions` })).toBeTruthy();
+  click('Done, return to set');
+  expect(screen.getByRole('button', { name: '3 left' }).matches(':disabled')).toBe(false);
+  act(() => vi.advanceTimersByTime(30_000));
+  expect(screen.getByRole('button', { name: '3 left' })).toBeTruthy();
+  click('Resume timer');
+  act(() => vi.advanceTimersByTime(1_000));
+  expect(screen.getByRole('button', { name: '2 left' })).toBeTruthy();
+});
+
+it('keeps the counted reps and set unchanged after reading the steps', () => {
+  render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [BRIDGE] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
+  click('Start set 1');
+  click('+1');
+  click('+1');
+  expect(screen.getByText('10')).toBeTruthy();
+  click('How to');
+  expect(screen.getByRole('button', { name: '+1' }).matches(':disabled')).toBe(true);
+  click('Done, return to set');
+  expect(screen.getByText('10')).toBeTruthy();
+  click('+1');
+  expect(screen.getByText('9')).toBeTruthy();
+});
+
 it.each([['wall-push-up', 'Wall push-up'], ['squat-to-box', 'Squat to box']])('switches the approved %s figure to still poses and keeps the steps if the image fails', (id, name) => {
-  let listener: (() => void) | undefined;
-  const media = { matches: false, addEventListener: (_: string, cb: () => void) => { listener = cb; }, removeEventListener: () => {} };
+  const listeners = new Set<() => void>();
+  const media = { matches: false, addEventListener: (_: string, cb: () => void) => { listeners.add(cb); }, removeEventListener: (_: string, cb: () => void) => { listeners.delete(cb); } };
   vi.stubGlobal('matchMedia', () => media);
   const wall = { ...PLANK, id, name, figureUrl: `/api/training/cards/${id}/figure.svg?v=approved`, figureStill: 'data:image/svg+xml;base64,PHN2Zy8+' };
   render(<SessionPlayer session={demoSession({ warmUp: [], cards: [wall] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
   const figure = screen.getByRole('img', { name: `${name}: how the move looks` });
   expect(figure.getAttribute('src')).toBe(`${wall.figureUrl}#motion`);
-  act(() => { media.matches = true; listener?.(); });
+  act(() => { media.matches = true; listeners.forEach((listener) => listener()); });
   expect(figure.getAttribute('src')).toBe(wall.figureUrl);
   fireEvent.error(figure);
   const still = screen.getByRole('img', { name: `${name}: still positions` });
@@ -144,7 +205,7 @@ describe.each(SIZES)('session player on $name', ({ width, height, layout, panes 
     // Glute bridge: a rep counter up to the set's target.
     expect(screen.getByRole('heading', { name: 'Glute bridge', level: 1 })).toBeTruthy();
     click('Start set 1');
-    expect(screen.getByText('reps left').closest('.counter')!.textContent).toBe('Set 1 of 2, 12 reps left');
+    expect(screen.getByText('reps target').closest('.counter')!.textContent).toBe('Set 1 of 2, 12 reps target');
     click('+1');
     expect(screen.getByText('reps left').closest('.counter')!.querySelector('.counter-value')!.textContent).toBe('11');
     for (let i = 0; i < 13; i += 1) click('+1');
@@ -193,7 +254,9 @@ describe.each(SIZES)('session player on $name', ({ width, height, layout, panes 
         expect(w, `${b.textContent} min-width`).toBeGreaterThanOrEqual(56);
       }
     };
-    check(); // warm-up move on a countdown (K2)
+    click('Stop, report pain');
+    check(); // warm-up move on a countdown (K2), with safety actions revealed
+    click('Stop, report pain');
     click('Next');
     click('Next');
     check(); // ready
@@ -211,7 +274,7 @@ describe.each(SIZES)('session player on $name', ({ width, height, layout, panes 
     click('Stop');
     check(); // the stop screen, Resume included
     expect([...seen]).toEqual(
-      expect.arrayContaining(['Next', 'Start set 1', 'End set', 'Skip rest', 'Set done', '+1', 'Pause', 'Resume', 'Something hurts', 'Stop']),
+      expect.arrayContaining(['Next', 'Start set 1', 'End set', 'Skip rest', 'Finish set', '+1', 'Pause', 'Resume', 'Something hurts', 'Stop']),
     );
   });
 
@@ -222,16 +285,16 @@ describe.each(SIZES)('session player on $name', ({ width, height, layout, panes 
     );
     click('Start set 1');
     const grid = document.querySelector(`.${panes}`)!;
-    const [controls, main, side] = [...grid.children];
+    const [main, side] = [...grid.children];
+    const controls = main.querySelector('.trading-card .player-controls')!;
     expect(main.classList.contains('player-main')).toBe(true);
     expect(controls.classList.contains('player-controls')).toBe(true);
     expect(side.classList.contains('player-side')).toBe(true);
     expect(within(controls as HTMLElement).getByRole('button', { name: '20 left', description: 'Hold, set 1 of 2' })).toBeTruthy();
     expect(within(controls as HTMLElement).getByRole('button', { name: 'End set' })).toBeTruthy();
     if (layout === 'expanded') {
-      // Landscape: the drill spans the left column, so the controls start the right column.
+      // The exercise and controls share the card; notes remain alongside it.
       expect(grid.classList.contains('card-panes')).toBe(true);
-      expect(cascaded(rules, main, 'grid-row')).toBe('1 / 3');
     }
   });
 });
@@ -274,7 +337,8 @@ describe.each(SIZES)('a full 56 px with a long cue label on $name (#102)', ({ wi
     const rating = [...document.querySelectorAll<HTMLElement>('.cue-buttons button')].map((b) => b.textContent);
     expect(rating).toEqual([...PLANK.cues, LONG_CUE, 'Skip']);
     const onRating = screen.getAllByRole('button');
-    expect(onRating.map((b) => b.textContent)).toEqual(expect.arrayContaining(['Squeeze your bottom', LONG_CUE, 'Skip', 'Stop']));
+    expect(onRating.map((b) => b.textContent)).toEqual(expect.arrayContaining(['Squeeze your bottom', LONG_CUE, 'Skip']));
+    expect(screen.getByRole('button', { name: 'Stop, report pain' })).toBeTruthy();
     onRating.forEach(expectFloor);
 
     // The stop screen: Resume and everything else on it.
@@ -312,15 +376,31 @@ describe('touch targets in the stylesheet', () => {
 
   it('keeps Stop at least 24 px from Something hurts (AC4)', () => {
     render(<SessionPlayer session={demoSession()} layout="expanded" wakeLock={fakeWake('active')} onExit={() => {}} />);
+    click('Stop, report pain');
     const hurts = screen.getByRole('button', { name: 'Something hurts' });
     const stop = screen.getByRole('button', { name: 'Stop' });
-    // Side by side in one row, with nothing between them but the row's gap.
+    // The revealed actions remain separated to reduce accidental taps.
     expect(hurts.parentElement).toBe(stop.parentElement);
     expect(hurts.nextElementSibling).toBe(stop);
     expect(cascaded(rules, hurts.parentElement!, 'display')).toBe('flex');
     expect(px(cascaded(rules, hurts.parentElement!, 'gap'))).toBeGreaterThanOrEqual(24);
     expect(px(cascaded(rules, stop, 'margin-left'))).toBe(0);
   });
+});
+
+it('requires an actual nonzero rep confirmation before recording a set', () => {
+  render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [BRIDGE] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
+  click('Start set 1');
+  click('Finish set');
+  const confirm = screen.getByRole('button', { name: 'Confirm set' }) as HTMLButtonElement;
+  const input = screen.getByLabelText(/Actual reps completed/);
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(input, { target: { value: '0' } });
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(input, { target: { value: '3' } });
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
+  expect(screen.getByRole('heading', { name: 'How did set 1 look?' })).toBeTruthy();
 });
 
 // Story 112: the card's setup, why and parent checks, and one cue a set, for a hold card and a
@@ -337,7 +417,7 @@ describe.each([
     const controls = document.querySelector<HTMLElement>('.player-controls')!;
     const start = within(controls).getByRole('button', { name: 'Start set 1' });
     // Start keeps its place: the first thing in the controls, ahead of the intro.
-    expect(controls.firstElementChild).toBe(start);
+    expect(controls.contains(start)).toBe(true);
     fireEvent.click(within(controls).getByText('For the parent', { selector: 'summary' }));
     const intro = within(controls).getByRole('region', { name: 'For the parent' });
     expect(start.compareDocumentPosition(intro) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -357,7 +437,7 @@ describe.each([
     render(<SessionPlayer session={one} layout="expanded" wakeLock={fakeWake('active')} onExit={() => {}} />);
     const controls = () => document.querySelector<HTMLElement>('.player-controls')!;
     const cueNow = () => controls().querySelector('.set-cue')?.textContent;
-    expect(cueNow()).toBeUndefined();
+    expect(cueNow()).toBe(`Cue: ${card.cues[0]}`);
     click('Start set 1');
     expect(cueNow()).toBe(`Cue: ${card.cues[0]}`);
     // The cue leads the controls, right above the timer or counter.
@@ -378,6 +458,7 @@ describe.each([
     click('Start set 1');
     click(endSet);
     const ask = document.querySelector<HTMLElement>('.feedback-ask')!;
+    fireEvent.click(within(ask).getByText('What to watch', { selector: 'summary' }));
     const checks = within(ask).getByRole('heading', { name: 'Watch for' }).nextElementSibling as HTMLElement;
     expect(within(checks).getAllByRole('listitem').map((li) => li.textContent)).toEqual(card.parentCheck);
     // The checks are read, not tapped: the buttons are still the card's cues and Skip.

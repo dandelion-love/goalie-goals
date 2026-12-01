@@ -81,8 +81,11 @@ function fakeServer(role: 'keeper' | 'parent', init: { reports?: Report[] } = {}
   return { state, calls, fetchImpl: fetchImpl as unknown as typeof fetch };
 }
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
-const hurtButton = () => screen.getByRole('button', { name: 'Something hurts' });
+const click = clickPlayerAction;
+const hurtButton = () => {
+  if (!screen.queryByRole('button', { name: 'Something hurts' })) fireEvent.click(screen.getByRole('button', { name: 'Stop, report pain' }));
+  return screen.getByRole('button', { name: 'Something hurts' });
+};
 
 afterEach(() => {
   cleanup();
@@ -393,3 +396,4 @@ describe('the body-area choices are large toggles with radio semantics (story #7
     expect(await run()).toEqual([]);
   });
 });
+import { clickPlayerAction } from './testPlayerActions';

@@ -51,6 +51,7 @@ async function keeperInPlayer(over: { outbox?: MemoryOutboxStore } = {}) {
   render(<App fetchImpl={server.fetchImpl} wakeLock={wake} pauseStore={pauseStore} outboxStore={outboxStore} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Start session' }));
   await screen.findByRole('region', { name: 'Session player' });
+  fireEvent.click(screen.getByRole('button', { name: 'Stop, report pain' }));
   // The start, sent after the Start tap's paint, has been answered.
   await vi.waitFor(() => expect(outboxStore.read()).toEqual([]));
   return { pauseStore, outboxStore };
