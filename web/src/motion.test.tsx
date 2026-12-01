@@ -96,7 +96,7 @@ const wake: WakeLockController = {
   subscribe: () => () => {},
 };
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = clickPlayerAction;
 const moments = () => calls.map((c) => String(c.opts.id).replace('moment:', ''));
 const take = () => {
   const out = [...calls];
@@ -489,3 +489,4 @@ function parentServer() {
   });
   return { fetchImpl: fetchImpl as unknown as typeof fetch };
 }
+import { clickPlayerAction } from './testPlayerActions';

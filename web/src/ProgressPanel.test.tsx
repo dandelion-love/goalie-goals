@@ -54,7 +54,7 @@ function fakeServer(role: 'keeper' | 'parent', progress: ProgressSummary) {
   return { fetchImpl: fetchImpl as unknown as typeof fetch, posts };
 }
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = clickPlayerAction;
 
 afterEach(cleanup);
 
@@ -125,3 +125,4 @@ describe('finish screen (AC1, AC2)', () => {
     expect(Object.keys(sent.body as object)).not.toContain('setsDone');
   });
 });
+import { clickPlayerAction } from './testPlayerActions';

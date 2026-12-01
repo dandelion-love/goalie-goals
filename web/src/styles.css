@@ -536,6 +536,18 @@ button:active:not(:disabled) {
 .player-bar-actions button {
   padding: 0 var(--space-4);
 }
+.safety-menu { position: fixed; top: var(--space-2); right: var(--space-2); z-index: 10; }
+.safety-menu .safety-reveal { display: grid; place-items: center; min-width: var(--target-session); min-height: var(--target-session); padding: var(--space-1); }
+.safety-actions { display: flex; flex-direction: column; gap: var(--space-6); align-items: stretch; position: absolute; top: 100%; right: 0; padding: var(--space-2); background: var(--surface); border: var(--hairline) solid var(--card-line); box-shadow: var(--shadow-2); }
+.safety-actions[hidden] { display: none; }
+.safety-actions button { white-space: nowrap; }
+
+@media (max-width: 500px) {
+  .player-bar-actions { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-1); }
+  .player-bar-actions button { padding-inline: var(--space-1); font-size: var(--text-md); }
+  .player-bar-actions .safety-control:last-child { margin-left: var(--space-5); }
+  .player-progress { font-size: var(--text-md); white-space: nowrap; }
+}
 
 .player[hidden] {
   display: none;
@@ -874,6 +886,17 @@ button:active:not(:disabled) {
   display: grid;
   gap: var(--space-3);
 }
+
+/* Put the parent's choices ahead of optional exercise detail between sets. */
+.app:has(.player-feedback:not([hidden])) .app-bar,
+.player-feedback .player-step { display: none; }
+.player-feedback .practice-card .trading-card-art,
+.player-feedback .practice-card-content .dose,
+.player-feedback .practice-safety,
+.player-feedback .player-side { display: none; }
+.player-feedback .practice-card .player-controls { padding: var(--space-1); }
+.player-feedback .feedback-ask h2, .player-feedback .feedback-ask p { margin: var(--space-1) 0; }
+.player-feedback .cue-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
 
 .finish {
   display: grid;
@@ -1351,4 +1374,132 @@ button:active:not(:disabled) {
   text-align: center;
   font-weight: var(--weight-bold);
   margin: var(--space-3) 0;
+}
+
+/* Portrait trading cards share one structure in the collection and detail views. */
+.collection-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--collection-card-min)), 1fr)); gap: var(--space-4); }
+.series-reveal-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--collection-card-min)), 1fr)); gap: var(--space-4); }
+.squat-review-questions { display: grid; gap: var(--space-3); margin-block: var(--space-3); }
+.squat-review-questions label { display: grid; gap: var(--space-1); }
+.squat-review-questions select { min-height: var(--target); font: inherit; padding-inline: var(--space-2); }
+.trading-card { position: relative; min-width: 0; padding: var(--space-2); border: var(--stripe) solid var(--action-edge); border-radius: var(--radius-md); background: var(--action); box-shadow: var(--shadow-2); }
+.trading-card[data-level]:not([data-level='1']) { border-color: var(--rest-edge); background: var(--rest); }
+.trading-card:focus-within { outline: var(--focus-width) solid var(--action-ink); outline-offset: var(--focus-offset); }
+.trading-card-inner { display: flex; flex-direction: column; height: 100%; min-height: var(--tile-min); gap: var(--space-1); padding: var(--space-1); border: var(--hairline) solid var(--warning-edge); border-radius: var(--radius-sm); background: var(--action-tint); color: var(--text); }
+.trading-card-nameplate { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); padding: var(--space-2); border-radius: var(--radius-sm); background: var(--surface); }
+.trading-card-nameplate h3 { min-width: 0; margin: 0; font-size: var(--text-md); line-height: var(--leading-xl); overflow-wrap: anywhere; }
+.trading-card[data-kind='Equipment'] .trading-card-nameplate { grid-template-columns: minmax(0, 1fr); }
+.trading-card .trading-card-nameplate.with-back { grid-template-columns: auto minmax(0, 1fr) auto; }
+.trading-card[data-kind='Equipment'] .trading-card-stage { justify-self: end; }
+.trading-card-stage { display: grid; place-items: center; align-content: center; min-width: var(--target); min-height: var(--target); padding: var(--space-1); border-radius: var(--radius-pill); background: var(--action); color: var(--action-on); font-weight: var(--weight-display); font-size: var(--text-sm); line-height: var(--leading-xl); }
+.trading-card-stage[data-rank] { position: relative; color: var(--rank-ink); border: var(--border-width) solid var(--rank-ink); font-size: var(--text-md); }
+.trading-card-stage[data-rank] span { position: relative; z-index: 1; }
+.trading-card-stage[data-rank='Bronze']::before, .trading-card-stage[data-rank='Silver']::before, .trading-card-stage[data-rank='Gold']::before { content: ''; position: absolute; z-index: 0; width: var(--space-5); height: var(--space-3); bottom: calc(-1 * var(--space-2)); background: inherit; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 55%, 0 100%); }
+.trading-card-stage[data-rank='Bronze']::after, .trading-card-stage[data-rank='Silver']::after, .trading-card-stage[data-rank='Gold']::after { content: ''; position: absolute; inset: var(--space-1); border: var(--hairline) dashed var(--rank-ink); border-radius: var(--radius-pill); }
+.trading-card-stage[data-rank='Bronze'] { background: var(--rank-bronze); }
+.trading-card-stage[data-rank='Silver'] { background: var(--rank-silver); border-style: double; }
+.trading-card-stage[data-rank='Gold'] { background: var(--rank-gold); border-style: double; }
+.trading-card-stage[data-rank='Bronze']::after { border-style: solid; }
+.trading-card-stage[data-rank='Gold']::after { border-width: var(--border-width); border-style: double; }
+.trading-card-stage[data-rank='Platinum'] { background: var(--rank-platinum); border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 65%, 50% 100%, 0 65%); }
+.trading-card-stage[data-rank='Diamond'] { background: var(--rank-diamond); border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.trading-card-stage[data-rank='Diamond']::after { content: ''; position: absolute; inset: var(--space-2); border: var(--hairline) solid var(--rank-ink); transform: rotate(45deg); }
+.trading-card-gear { border-radius: var(--radius-sm); }
+.trading-card-art { aspect-ratio: 3 / 2; display: grid; place-items: center; overflow: hidden; border: var(--hairline) solid var(--warning-edge); background: var(--action); color: var(--action-on); text-align: center; }
+.trading-card-art img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; object-fit: contain; }
+.trading-card-back { padding: var(--space-2); border: var(--border-width) solid currentColor; border-radius: var(--radius-pill); font-weight: var(--weight-bold); }
+.trading-card-back small { display: block; }
+.trading-card-rail { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1); padding: var(--space-1) var(--space-2); font-weight: var(--weight-bold); font-size: var(--text-sm); }
+.trading-card-copy { flex: 1; padding: var(--space-2); background: var(--surface); }
+.trading-card-copy p { margin: 0 0 var(--space-1); }
+.trading-card-state { font-weight: var(--weight-bold); }
+.trading-card-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-bold); }
+.trading-card-footer .trading-card-state { padding: var(--space-1); border: var(--hairline) solid var(--action-ink); border-radius: var(--radius-pill); }
+.trading-card-action { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.trading-card-hero { max-width: var(--measure-notice); margin: var(--space-4) auto; }
+.tree-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr)); gap: var(--space-2); }
+.equipment-catalog-detail.MuiCard-root { overflow: visible; }
+.equipment-catalog-hero { max-width: calc(var(--tile-min) * 2); }
+.equipment-catalog-hero .trading-card-art { aspect-ratio: auto; height: var(--tile-min); }
+.equipment-ownership { position: relative; display: inline-flex; flex-direction: column; align-items: center; font-size: var(--text-sm); }
+.equipment-ownership .equipment-owned { box-shadow: 0 0 var(--space-2) var(--success-edge); }
+.equipment-ownership small { max-width: var(--tile-min); }
+.equipment-confirm { position: absolute; z-index: 2; top: 100%; right: 0; min-width: calc(var(--tile-min) * 1.5); display: flex; flex-direction: column; background: var(--surface); color: var(--text); padding: var(--space-2); border: var(--hairline) solid var(--card-line); box-shadow: var(--shadow-2); }
+.muscle-map-views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.muscle-map-views figure { margin: 0; text-align: center; font-weight: var(--weight-bold); }
+.muscle-map-views svg { display: block; width: 100%; height: var(--figure-max-height); min-height: var(--tile-min); }
+.rank-selector { display: flex; gap: var(--space-2); margin-bottom: var(--space-2); }
+.rank-selector [aria-pressed='true'] { background: var(--action); color: var(--action-on); }
+.comparison-card { max-width: var(--measure-notice); }
+.trading-card-flippable { height: var(--flip-card-height); }
+.trading-card-flippable .trading-card-nameplate { grid-template-columns: minmax(0, 1fr) auto auto; }
+.trading-card-flippable .trading-card-nameplate.with-back { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.trading-card-flippable .trading-card-art { flex: 1; min-height: 0; aspect-ratio: auto; }
+.trading-card-flippable .trading-card-copy { flex: 0 1 auto; }
+.trading-card-flip { position: relative; z-index: 2; }
+.trading-card-nameplate .trading-card-flip { color: var(--text); }
+.trading-card-nameplate .trading-card-flip:hover { color: var(--text); background: var(--action-tint); }
+.trading-card-nameplate .trading-card-flip:focus-visible { outline: var(--focus-width) solid var(--action-ink); outline-offset: var(--focus-offset); }
+.trading-card-face-back { display: flex; flex: 1; min-height: 0; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: var(--space-1); background: var(--surface); }
+.trading-card-face-back p { margin: 0; font-size: var(--text-sm); }
+.practice-card.player-main { min-width: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.practice-card .trading-card-flippable { height: auto; }
+.practice-card .trading-card-art { height: var(--practice-art-height); max-height: none; aspect-ratio: auto; }
+.practice-card .trading-card-art img { object-fit: contain; }
+.practice-card .player-controls { padding: var(--space-1); border: 0; box-shadow: none; }
+.practice-card-content { padding: var(--space-1); background: var(--surface); }
+.practice-control-group { border: 0; margin: 0; padding: 0; min-width: 0; }
+.practice-instructions-toggle { padding-inline: var(--space-1); white-space: nowrap; }
+.practice-card-content .dose { margin: 0; font-size: var(--text-md); line-height: 1.2; }
+.practice-card .set-cue { font-size: var(--text-lg); line-height: 1.25; }
+.practice-card .timer-time, .practice-card .counter-value { font-size: var(--practice-timer-size); line-height: 1; }
+.practice-card .timer-face { display: flex; align-items: center; justify-content: center; gap: var(--space-1); }
+.practice-card .counter { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: var(--space-1); margin: 0; }
+.practice-card .countdown { align-items: center; }
+@media (max-height: 700px) {
+  .practice-card .trading-card-art { height: var(--practice-art-short); }
+  .practice-card .timer-label { font-size: var(--text-md); }
+}
+.card-panes .practice-card { grid-row: 1; }
+.card-panes:has(.practice-card) .player-side { grid-row: 1; }
+/* During movement, give the approved figure and the current cue the room. */
+.app:has(.player-focus:not([hidden])) .app-bar { display: none; }
+.player-focus .player-step, .player-focus .sound-toggle, .player-focus .player-side { display: none; }
+.player-focus .player-bar { justify-content: flex-end; }
+.player-focus .player-bar-actions { display: flex; width: auto; gap: var(--space-6); }
+.player-focus .player-bar-actions .safety-control:last-child { margin-left: 0; }
+.player-focus .player-panes { display: block; }
+.player-focus .practice-card .trading-card-art { flex: none; height: var(--practice-art-active); }
+.player-focus .practice-card .trading-card-art { background: var(--surface); }
+.player-focus .practice-card .trading-card-art img { object-fit: contain; }
+.player-focus .practice-card-content .dose, .player-focus .practice-safety { display: none; }
+.player-focus .timer-time { font-size: var(--practice-active-timer-size); line-height: 1; }
+.player-focus .countdown { display: flex; flex-direction: row; justify-content: center; align-items: center; gap: var(--space-2); }
+.player-focus .timer-label { font-size: var(--text-md); margin: 0; }
+.player-focus .practice-card .set-cue { margin: var(--space-1) 0; text-align: center; font-size: var(--text-xl); }
+.player-focus .practice-card .player-controls { padding: 0; }
+.player-focus .practice-card .counter-value { font-size: var(--text-xl); }
+.rep-confirm { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.rep-confirm input { width: var(--practice-input-width); }
+.practice-instructions:not([hidden]) { position: fixed; z-index: 4; inset: var(--practice-overlay-inset); overflow: auto; padding: var(--space-2); background: var(--surface); color: var(--text); border: var(--hairline) solid var(--card-line); box-shadow: var(--shadow-2); }
+.practice-instructions .drill-figure { margin: var(--space-2) auto; }
+.practice-instructions .drill-figure img { display: block; width: 100%; max-height: var(--practice-instruction-image); object-fit: contain; }
+.practice-instructions-copy p, .practice-instructions-copy h2 { margin: var(--space-1) 0; }
+.practice-instructions-copy ol, .practice-instructions-copy ul { margin-block: var(--space-1); }
+.countdown-options summary { cursor: pointer; min-height: var(--practice-options-height); display: flex; align-items: center; text-decoration: underline; }
+@media (orientation: landscape) and (max-height: 700px) {
+  .app:has(.player-focus:not([hidden])) .app-main { padding: var(--space-1); }
+  .player-focus { gap: var(--space-1); }
+  .player-focus .practice-card .trading-card-inner { min-height: 0; height: auto; }
+  .player-focus .practice-card .trading-card-inner { display: grid; grid-template-columns: minmax(0, 4fr) minmax(var(--practice-landscape-controls), 1fr); align-items: start; }
+  .player-focus .practice-card .trading-card-nameplate { grid-column: 1 / -1; }
+  .player-focus .practice-card .trading-card-art { height: var(--practice-art-landscape); }
+  .player-focus .practice-card .trading-card-persistent { min-width: 0; }
+  .practice-instructions:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--space-2); }
+  .practice-instructions .drill-figure img { max-height: var(--practice-instruction-landscape); }
+}
+.muscle-map-compact .muscle-map-views svg { height: var(--flip-map-height); min-height: 0; }
+.focus-evidence-dialog { max-width: var(--measure-notice); max-height: var(--flip-card-height); overflow: auto; color: var(--text); background: var(--surface); }
+@media (max-height: 700px) {
+  .muscle-map-compact .muscle-map-views svg { height: var(--flip-short-map-height); }
 }

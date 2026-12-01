@@ -358,6 +358,7 @@ export function KeeperHome({
     return (
       <SessionPlayer
         session={playing}
+        fetchImpl={fetchImpl}
         layout={layout}
         wakeLock={wakeLock}
         onFinish={finish}

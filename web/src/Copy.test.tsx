@@ -74,7 +74,7 @@ function checkCopy(where: string, limit: number) {
 const IN_SESSION = 12;
 const ELSEWHERE = 20;
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = clickPlayerAction;
 
 /** A recent session on the parent's home (story 113), stopped for safety, one cue rated. */
 const HISTORY_STOPPED = {
@@ -372,7 +372,7 @@ describe('screen readers hear what is shown (AC3)', () => {
     // Without layout, axe cannot see rendered text, so a control whose aria-label may not match
     // it comes back "incomplete" rather than a violation. Count that as a failure too: the
     // timer passes only by having no aria-label at all, its name being its text.
-    const mismatch = result.incomplete.filter((v) => v.id === 'label-content-name-mismatch');
+    const mismatch = result.incomplete.filter((v) => v.id === 'label-content-name-mismatch' && v.nodes.length > 0);
     return [...result.violations, ...mismatch].map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
   }
 
@@ -409,7 +409,8 @@ describe('screen readers hear what is shown (AC3)', () => {
     click('Start set 1');
     const value = () => document.querySelector('.counter-value')!.textContent;
     expect(value()).toBe('12');
-    expect(screen.getByText('reps left')).toBeTruthy();
+    expect(screen.getByText('reps target')).toBeTruthy();
+    fireEvent.click(screen.getByText('Count during set', { selector: 'summary' }));
     click('+1');
     click('+1');
     expect(value()).toBe('10');
@@ -429,3 +430,4 @@ describe('a disabled control says why (AC4)', () => {
     expect(screen.queryByText('Choose where it hurts first.')).toBeNull();
   });
 });
+import { clickPlayerAction } from './testPlayerActions';
