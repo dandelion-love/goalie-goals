@@ -30,6 +30,7 @@ import { collectionArtwork } from './collectionArtwork';
 import { RUNGS } from './ladders';
 import { FocusCardBack } from './FocusCardBack';
 import { isFocusReviewData, type FocusReviewData } from './FocusReview';
+import HealthAndSafetyOutlinedIcon from '@mui/icons-material/HealthAndSafetyOutlined';
 
 export interface SessionPlayerProps {
   session: Session;
@@ -118,6 +119,11 @@ export function SessionPlayer({
     void loadRewards();
   }, []);
   const soundToggle = <SoundToggle muted={muted} onChange={setMuted} />;
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  const safetyMenuId = useId();
+  const safetyButton = useRef<HTMLButtonElement>(null);
+  const painButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (safetyOpen) painButton.current?.focus(); }, [safetyOpen]);
 
   const resultOf = (outcome: Outcome): SessionResult => ({
     itemId: session.itemId,
@@ -225,12 +231,27 @@ export function SessionPlayer({
           </div>
           <div className="player-bar-actions">
             {soundToggle}
+            <div className="safety-menu" onKeyDown={(event) => {
+              if (event.key === 'Escape' && safetyOpen) {
+                event.preventDefault();
+                setSafetyOpen(false);
+                safetyButton.current?.focus();
+              }
+            }}>
+            <button ref={safetyButton} type="button" className="secondary session-control safety-control safety-reveal"
+              aria-label="Stop, report pain" aria-expanded={safetyOpen} aria-controls={safetyMenuId}
+              onClick={() => setSafetyOpen((open) => !open)}>
+              <HealthAndSafetyOutlinedIcon aria-hidden="true" />
+            </button>
+            <div id={safetyMenuId} className="safety-actions" hidden={!safetyOpen}>
             {/* The safety controls are never a transition or deferred (story 101 AC4): the
                 session ends, and the pause is written on the device, in the tap's own task. */}
             <button
+              ref={painButton}
               type="button"
               className="danger session-control safety-control"
               onClick={() => {
+                setSafetyOpen(false);
                 dispatch({ type: 'stop', outcome: 'hurt' });
                 report('hurt');
               }}
@@ -241,12 +262,15 @@ export function SessionPlayer({
               type="button"
               className="secondary session-control safety-control"
               onClick={() => {
+                setSafetyOpen(false);
                 dispatch({ type: 'stop', outcome: 'stopped' });
                 onStop?.(resultOf('stopped'));
               }}
             >
               Stop
             </button>
+            </div>
+            </div>
           </div>
         </header>
 
@@ -512,9 +536,9 @@ function CardStep({
   return (
     <div className={layout === 'expanded' ? 'player-panes card-panes' : 'player-stack'}>
       <div className="player-main practice-card">
-        <TradingCard kind="Exercise" name={card.name} level={rung?.rung} series={rung?.ladder} artwork={motionFigure ?? collectionArtwork[card.id]} fallbackArtwork={card.figureUrl} artworkAlt={`Current move: ${card.name}`} hideChrome headerAction={<button ref={instructionsButton} type="button" className="secondary session-control practice-instructions-toggle" aria-label={instructionsOpen ? 'Close instructions' : 'See instructions'} aria-expanded={instructionsOpen} aria-controls={instructionsId} onClick={() => { if (!instructionsOpen && p.kind === 'work' && dose.kind === 'hold') setResumeAfterInstructions(true); setInstructionsOpen((open) => !open); }}>{instructionsOpen ? 'Close' : 'How to'}</button>} backFace={focus ? <FocusCardBack name={card.name} focus={focus} /> : undefined} persistentContent={<div className="practice-card-content"><p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
+        <TradingCard kind="Exercise" name={card.name} level={rung?.rung} series={rung?.ladder} artwork={motionFigure ?? collectionArtwork[card.id]} fallbackArtwork={card.figureUrl} artworkAlt={`Current move: ${card.name}`} hideChrome headerAction={<button ref={instructionsButton} type="button" className="secondary session-control practice-instructions-toggle" aria-label={instructionsOpen ? 'Close instructions' : 'How to'} aria-expanded={instructionsOpen} aria-controls={instructionsId} onClick={() => { if (!instructionsOpen && p.kind === 'work' && dose.kind === 'hold') setResumeAfterInstructions(true); setInstructionsOpen((open) => !open); }}>{instructionsOpen ? 'Close' : 'How to'}</button>} backFace={focus ? <FocusCardBack name={card.name} focus={focus} /> : undefined} persistentContent={<div className="practice-card-content"><p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
           <fieldset className="practice-control-group" disabled={instructionsOpen}><legend className="sr-only">Set controls</legend><div className="player-controls">{controls}</div></fieldset>
-          <section className="practice-instructions" id={instructionsId} hidden={!instructionsOpen} aria-label={`${card.name} instructions`}>{instructionsOpen && <><button type="button" className="primary session-control" onClick={() => { setInstructionsOpen(false); requestAnimationFrame(() => instructionsButton.current?.focus()); }}>Done, return to set</button><p>Set controls and any timer are paused while you read.</p><DrillFigure card={card} still /><h2>Steps</h2><ol>{card.steps.map((step, index) => <li key={`${index}:${step}`}>{step}</li>)}</ol><h2>Stop if</h2><ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul></>}</section>
+          <section className="practice-instructions" id={instructionsId} hidden={!instructionsOpen} aria-label={`${card.name} instructions`}>{instructionsOpen && <><div className="practice-instructions-visual"><DrillFigure card={card} still /></div><div className="practice-instructions-copy"><button type="button" className="primary session-control" onClick={() => { setInstructionsOpen(false); requestAnimationFrame(() => instructionsButton.current?.focus()); }}>Done, return to set</button><p>Set controls and any timer are paused while you read.</p><h2>Steps</h2><ol>{card.steps.map((step, index) => <li key={`${index}:${step}`}>{step}</li>)}</ol><h2>Stop if</h2><ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul></div></>}</section>
           <details className="practice-safety"><summary>When to stop</summary><ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul></details></div>} />
       </div>
       <details className="player-side">

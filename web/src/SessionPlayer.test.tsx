@@ -61,6 +61,9 @@ function setViewport(width: number, height: number) {
 }
 
 const click = (name: string | RegExp) => {
+  if ((name === 'Stop' || name === 'Something hurts') && !screen.queryByRole('button', { name })) {
+    fireEvent.click(screen.getByRole('button', { name: 'Stop, report pain' }));
+  }
   if (name === 'Set done') {
     fireEvent.click(screen.getByRole('button', { name: 'Finish set' }));
     const input = screen.getByLabelText(/Actual .* completed/) as HTMLInputElement;
@@ -78,13 +81,29 @@ afterEach(() => {
   setViewport(1024, 768);
 });
 
+it('reveals safety actions on demand, including in instructions, and returns focus on Escape', () => {
+  render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [PLANK] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
+  const reveal = screen.getByRole('button', { name: 'Stop, report pain' });
+  expect(reveal.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('button', { name: 'Something hurts' })).toBeNull();
+  click('Start set 1');
+  click('How to');
+  fireEvent.click(reveal);
+  expect(screen.getByRole('button', { name: 'Something hurts' })).toBe(document.activeElement);
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(document.activeElement).toBe(reveal);
+  expect(reveal.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByRole('button', { name: 'Done, return to set' })).toBeTruthy();
+});
+
 it('holds the timed set while instructions are open and resumes the same timer', () => {
   vi.useFakeTimers();
   render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [PLANK] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
   click('Start set 1');
   act(() => vi.advanceTimersByTime(17_000));
   expect(screen.getByRole('button', { name: '3 left' })).toBeTruthy();
-  click('See instructions');
+  click('How to');
   act(() => vi.advanceTimersByTime(30_000));
   expect(screen.getByRole('button', { name: '3 left' }).matches(':disabled')).toBe(true);
   expect(screen.getByRole('region', { name: `${PLANK.name} instructions` })).toBeTruthy();
@@ -103,7 +122,7 @@ it('keeps the counted reps and set unchanged after reading the steps', () => {
   click('+1');
   click('+1');
   expect(screen.getByText('10')).toBeTruthy();
-  click('See instructions');
+  click('How to');
   expect(screen.getByRole('button', { name: '+1' }).matches(':disabled')).toBe(true);
   click('Done, return to set');
   expect(screen.getByText('10')).toBeTruthy();
@@ -235,7 +254,9 @@ describe.each(SIZES)('session player on $name', ({ width, height, layout, panes 
         expect(w, `${b.textContent} min-width`).toBeGreaterThanOrEqual(56);
       }
     };
-    check(); // warm-up move on a countdown (K2)
+    click('Stop, report pain');
+    check(); // warm-up move on a countdown (K2), with safety actions revealed
+    click('Stop, report pain');
     click('Next');
     click('Next');
     check(); // ready
@@ -316,7 +337,8 @@ describe.each(SIZES)('a full 56 px with a long cue label on $name (#102)', ({ wi
     const rating = [...document.querySelectorAll<HTMLElement>('.cue-buttons button')].map((b) => b.textContent);
     expect(rating).toEqual([...PLANK.cues, LONG_CUE, 'Skip']);
     const onRating = screen.getAllByRole('button');
-    expect(onRating.map((b) => b.textContent)).toEqual(expect.arrayContaining(['Squeeze your bottom', LONG_CUE, 'Skip', 'Stop']));
+    expect(onRating.map((b) => b.textContent)).toEqual(expect.arrayContaining(['Squeeze your bottom', LONG_CUE, 'Skip']));
+    expect(screen.getByRole('button', { name: 'Stop, report pain' })).toBeTruthy();
     onRating.forEach(expectFloor);
 
     // The stop screen: Resume and everything else on it.
@@ -354,9 +376,10 @@ describe('touch targets in the stylesheet', () => {
 
   it('keeps Stop at least 24 px from Something hurts (AC4)', () => {
     render(<SessionPlayer session={demoSession()} layout="expanded" wakeLock={fakeWake('active')} onExit={() => {}} />);
+    click('Stop, report pain');
     const hurts = screen.getByRole('button', { name: 'Something hurts' });
     const stop = screen.getByRole('button', { name: 'Stop' });
-    // Side by side in one row, with nothing between them but the row's gap.
+    // The revealed actions remain separated to reduce accidental taps.
     expect(hurts.parentElement).toBe(stop.parentElement);
     expect(hurts.nextElementSibling).toBe(stop);
     expect(cascaded(rules, hurts.parentElement!, 'display')).toBe('flex');

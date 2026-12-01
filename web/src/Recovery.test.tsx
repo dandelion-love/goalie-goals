@@ -68,7 +68,7 @@ describe('offline (AC2)', () => {
     expect(await screen.findByText('Saved on this device.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
     // The player runs from the device; the start mark simply waits for the network.
-    expect(await screen.findByRole('button', { name: 'Something hurts' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Stop, report pain' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Today', level: 1 })).toBeNull();
   });
 

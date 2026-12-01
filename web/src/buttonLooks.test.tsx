@@ -208,7 +208,7 @@ function parentServer() {
   return fetchImpl as unknown as typeof fetch;
 }
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = clickPlayerAction;
 
 afterEach(() => {
   cleanup();
@@ -225,6 +225,9 @@ async function renderedLooks(): Promise<Map<string, Set<string>>> {
   take();
   click('Start session');
   take();
+  click('Stop, report pain');
+  take();
+  click('Stop, report pain');
   click('Next');
   click('Next');
   take();
@@ -351,3 +354,4 @@ describe('at most four button looks (story #99, AC1; rubric VC4)', () => {
     expect(looks.size).toBe(staticLooks(RULES).size + 2);
   });
 });
+import { clickPlayerAction } from './testPlayerActions';

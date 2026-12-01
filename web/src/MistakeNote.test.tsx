@@ -85,7 +85,7 @@ function fakeServer(role: 'keeper' | 'parent', init: { reports?: Report[] } = {}
   return { state, calls, fetchImpl: fetchImpl as unknown as typeof fetch };
 }
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = clickPlayerAction;
 const mistakeCalls = (calls: { url: string; body: string }[]) => calls.filter((c) => c.url === '/api/pain/mistake');
 
 afterEach(() => {
@@ -389,3 +389,4 @@ describe('the new controls (AC1, AC6)', () => {
     expect(made.map((c) => c.resumes)).toEqual(resumes);
   });
 });
+import { clickPlayerAction } from './testPlayerActions';

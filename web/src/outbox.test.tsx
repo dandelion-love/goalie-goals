@@ -78,7 +78,7 @@ function server() {
   return { state, posts, fetchImpl: fetchImpl as unknown as typeof fetch };
 }
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = clickPlayerAction;
 const stored = () => JSON.parse(localStorage.getItem(OUTBOX_KEY) ?? '[]') as OutboxEvent[];
 
 /** Through the one-card session to its finish screen. */
@@ -378,3 +378,4 @@ describe('the session history record rides with the finish (story 113 AC3)', () 
     expect(s.posts.map((p) => p.url)).toEqual(['/api/progress/sessions']);
   });
 });
+import { clickPlayerAction } from './testPlayerActions';

@@ -32,6 +32,18 @@
 }
 
 :root {
+  --practice-art-height: min(16dvh, 8rem);
+  --practice-art-short: clamp(4rem, 10dvh, 6rem);
+  --practice-art-active: clamp(10rem, 35dvh, 24rem);
+  --practice-art-landscape: clamp(7rem, 49dvh, 24rem);
+  --practice-timer-size: clamp(2rem, 8vw, 3rem);
+  --practice-active-timer-size: clamp(2rem, 5dvh, 3rem);
+  --practice-input-width: 5rem;
+  --practice-overlay-inset: 4rem .5rem .5rem;
+  --practice-instruction-image: 25dvh;
+  --practice-instruction-landscape: calc(100dvh - 5rem);
+  --practice-landscape-controls: 14rem;
+  --practice-options-height: 3.5rem;
   color-scheme: light dark;
 
   /* Type: base 18 px, ratio 1.25. */
