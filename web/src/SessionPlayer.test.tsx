@@ -97,6 +97,29 @@ it('holds the timed set while instructions are open and resumes the same timer',
   expect(screen.getByRole('button', { name: '2 left' })).toBeTruthy();
 });
 
+it('records completed and early timers without counting instruction time', () => {
+  vi.useFakeTimers();
+  const finish = vi.fn();
+  render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [PLANK] })} layout="medium" wakeLock={fakeWake('active')} onFinish={finish} onExit={() => {}} />);
+  click('Start set 1');
+  act(() => vi.advanceTimersByTime(20_000));
+  click('Skip');
+  click('Skip rest');
+  act(() => vi.advanceTimersByTime(5_000));
+  click('See instructions');
+  act(() => vi.advanceTimersByTime(30_000));
+  click('Done, return to set');
+  click('Resume timer');
+  act(() => vi.advanceTimersByTime(2_000));
+  click('End set');
+  click('Skip');
+  expect(finish).toHaveBeenCalledOnce();
+  expect(finish.mock.calls[0][0].cards[0].timerSets).toEqual([
+    { set: 1, side: 1, elapsedSeconds: 20, status: 'completed' },
+    { set: 2, side: 1, elapsedSeconds: 7, status: 'ended-early' },
+  ]);
+});
+
 it('keeps the counted reps and set unchanged after reading the steps', () => {
   render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [BRIDGE] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
   click('Start set 1');

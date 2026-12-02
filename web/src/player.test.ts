@@ -119,6 +119,18 @@ describe('session player flow', () => {
 describe('the card logs for the session history (story 113)', () => {
   const warm = [next, next];
 
+  it('records each timed side separately without inferring left or right', () => {
+    const bilateral = { ...PLANK, dose: { ...PLANK.dose, per_side: true } };
+    const session = demoSession({ warmUp: [], coolDown: [], cards: [bilateral] });
+    const steps = stepsOf(session);
+    const actions: Action[] = [next, { type: 'timed-end', elapsedSeconds: 20, status: 'completed' }, { type: 'timed-end', elapsedSeconds: 4, status: 'ended-early' }];
+    const result = actions.reduce((state, action) => reduce(steps, state, action), initialState(steps));
+    expect(result.cards[0].timerSets).toEqual([
+      { set: 1, side: 1, elapsedSeconds: 20, status: 'completed' },
+      { set: 1, side: 2, elapsedSeconds: 4, status: 'ended-early' },
+    ]);
+  });
+
   it('keeps each confirmed count with its set and side', () => {
     const session = demoSession({ warmUp: [], coolDown: [], cards: [BRIDGE] });
     const steps = stepsOf(session);

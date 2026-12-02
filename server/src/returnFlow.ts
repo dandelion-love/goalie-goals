@@ -119,6 +119,9 @@ export class ReturnFlow {
     return this.drafts.complete('keeper', draft.id, index, recordId, async (tx, stage, id) => {
       const record = readRecord(id, (await tx.get(this.db.collection(HISTORY_COLLECTION).doc(id))).data());
       if (!record || record.outcome !== 'done' || !record.instanceId || record.itemId !== stage.itemId || record.itemVersion !== stage.itemVersion || !record.cards.length || record.cards.some((card) => !card.setsPlanned || card.setsDone !== card.setsPlanned)) return false;
+      // Explicit early timer evidence contradicts completion of the prescribed stage.
+      // Legacy records remain governed by the existing completion rule.
+      if (record.cards.some((card) => card.timerSets?.some((timer) => timer.status === 'ended-early'))) return false;
       const instance = asObject((await tx.get(this.db.collection(INSTANCE_COLLECTION).doc(record.instanceId))).data());
       return !!instance && instance.recordId === id && instance.returnDraftId === draft.id && instance.returnStage === index && instance.itemId === stage.itemId && instance.itemVersion === stage.itemVersion && JSON.stringify(instance.cards) === JSON.stringify(record.cards.map((c) => ({ cardId: c.cardId, itemVersion: c.itemVersion })));
     });

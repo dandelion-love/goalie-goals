@@ -144,6 +144,8 @@ export interface CardLog {
   cues: number[];
   /** Counts confirmed by the keeper; not a parent form or safety assessment. */
   actualCounts?: ActualCount[];
+  timerSets?: TimerSet[];
 }
 
 export type ActualCount = { set: number; side: number; value: number; unit: 'reps' | 'contacts' | 'efforts' };
+export type TimerSet = { set: number; side: number; elapsedSeconds: number; status: 'completed' | 'ended-early' };

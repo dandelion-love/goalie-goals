@@ -60,10 +60,18 @@ it('runs only separately approved exact synthetic stages in order through normal
         const empty = { id: 'fixture-empty-record', instanceId: emptyInstance, date: day, itemId: session.itemId, itemVersion: session.itemVersion, outcome: 'done', cards: session.cards.map((card: { id: string; itemVersion: string }) => ({ cardId: card.id, itemVersion: card.itemVersion, setsDone: 0, cues: [] })) };
         expect((await post('/api/history/sessions', empty, 'kai@example.com')).statusCode).toBe(200);
         expect((await get('/api/return/status')).json().stage.index).toBe(0);
+        const earlyInstance = 'fixture-early-instance';
+        expect((await post('/api/training/started', { itemId: session.itemId, itemVersion: session.itemVersion, instanceId: earlyInstance, date: day }, 'kai@example.com')).statusCode).toBe(200);
+        const early = { id: 'fixture-early-record', instanceId: earlyInstance, date: day, itemId: session.itemId, itemVersion: session.itemVersion, outcome: 'done', cards: session.cards.map((card: { id: string; itemVersion: string; dose: { sets: number; kind: string } }) => ({
+          cardId: card.id, itemVersion: card.itemVersion, setsDone: card.dose.sets, cues: [],
+          ...(card.dose.kind === 'hold' ? { timerSets: [{ set: 1, side: 1, elapsedSeconds: 0, status: 'ended-early' }] } : {}),
+        })) };
+        expect((await post('/api/history/sessions', early, 'kai@example.com')).statusCode).toBe(200);
+        expect((await get('/api/return/status')).json().stage.index).toBe(0);
       }
       const instanceId = `fixture-instance-${index}`;
       expect((await post('/api/training/started', { itemId: session.itemId, itemVersion: session.itemVersion, instanceId, date: day }, 'kai@example.com')).statusCode).toBe(200);
-      const record = { id: `fixture-record-${index}`, instanceId, date: day, itemId: session.itemId, itemVersion: session.itemVersion, outcome: 'done', cards: session.cards.map((card: { id: string; itemVersion: string; dose: { sets: number } }) => ({ cardId: card.id, itemVersion: card.itemVersion, setsDone: card.dose.sets, cues: [] })) };
+      const record = { id: `fixture-record-${index}`, instanceId, date: day, itemId: session.itemId, itemVersion: session.itemVersion, outcome: 'done', cards: session.cards.map((card: { id: string; itemVersion: string; dose: { sets: number; kind: string; seconds?: number } }) => ({ cardId: card.id, itemVersion: card.itemVersion, setsDone: card.dose.sets, cues: [], ...(card.dose.kind === 'hold' ? { timerSets: [{ set: 1, side: 1, elapsedSeconds: card.dose.seconds, status: 'completed' }] } : {}) })) };
       expect((await post('/api/history/sessions', record, 'kai@example.com')).statusCode).toBe(200);
       await app.close(); app = await boot();
     }
