@@ -48,9 +48,11 @@ export interface CardRecord {
   cueIds: number[];
   /** Parent-confirmed actual work, indexed by completed set; absent on older records. */
   squatSets?: (SquatSet | null)[];
+  actualCounts?: StoredActualCount[];
 }
 
 export interface SquatSet { actualReps: number; clean: boolean; revision?: number }
+export interface StoredActualCount { set: number; side: number; value: number; unit: 'reps' | 'contacts' | 'efforts'; enteredBy: 'keeper' }
 
 export interface HistoryRecord {
   /** The device's id for this record: a resend with the same id is kept once. */
@@ -234,6 +236,9 @@ function readCard(value: unknown): CardRecord | null {
   const squatSets = c.squatSets;
   if (squatSets !== undefined && (!Array.isArray(squatSets) || !squatSets.every((s) =>
     s === null || (s && typeof s === 'object' && isInt(s.actualReps, 1) && typeof s.clean === 'boolean' && isInt(s.revision, 1))))) return null;
+  if (c.actualCounts !== undefined && (!Array.isArray(c.actualCounts) || !c.actualCounts.every((a) =>
+    a && typeof a === 'object' && isInt(a.set, 1) && isInt(a.side, 1) && isInt(a.value, 1) &&
+    (a.unit === 'reps' || a.unit === 'contacts' || a.unit === 'efforts') && a.enteredBy === 'keeper'))) return null;
   return {
     cardId: c.cardId,
     itemVersion: c.itemVersion,
@@ -242,6 +247,7 @@ function readCard(value: unknown): CardRecord | null {
     setsPlanned: c.setsPlanned,
     dose,
     cueIds: [...(c.cueIds as number[])],
+    ...(c.actualCounts !== undefined ? { actualCounts: structuredClone(c.actualCounts as StoredActualCount[]) } : {}),
     ...(squatSets !== undefined ? { squatSets: squatSets as (SquatSet | null)[] } : {}),
   };
 }
@@ -414,7 +420,7 @@ export type RefusalReason =
 export type SubmitResult = { ok: true } | { ok: false; status: number; reason: RefusalReason };
 
 const BODY_FIELDS = new Set(['id', 'date', 'itemId', 'itemVersion', 'outcome', 'cards', 'instanceId']);
-const CARD_FIELDS = new Set(['cardId', 'itemVersion', 'setsDone', 'cues']);
+const CARD_FIELDS = new Set(['cardId', 'itemVersion', 'setsDone', 'cues', 'actualCounts']);
 
 const onlyFields = (o: object, allowed: Set<string>) => Object.keys(o).every((k) => allowed.has(k));
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -446,6 +452,8 @@ export interface HistoryCardView {
   goodCues: string[];
   itemVersion?: string;
   squatSets?: (SquatSet | null)[];
+  actualCounts?: StoredActualCount[] | null;
+  counted?: boolean;
 }
 
 export interface HistoryView {
@@ -522,6 +530,10 @@ export class HistoryService {
       if (!onlyFields(c, CARD_FIELDS)) return refuse(400, 'unknown-field');
       if (typeof c.cardId !== 'string' || typeof c.itemVersion !== 'string' || !isInt(c.setsDone)) return refuse(400, 'invalid');
       if (!Array.isArray(c.cues) || !c.cues.every((n) => isInt(n))) return refuse(400, 'invalid');
+      if (c.actualCounts !== undefined && (!Array.isArray(c.actualCounts) || !c.actualCounts.every((a) =>
+        isObject(a) && onlyFields(a, new Set(['set', 'side', 'value', 'unit'])) && isInt(a.set, 1) &&
+        isInt(a.side, 1) && isInt(a.value, 1) && (a.unit === 'reps' || a.unit === 'contacts' || a.unit === 'efforts')))) return refuse(400, 'invalid');
+      if (c.actualCounts !== undefined && instanceId === undefined) return refuse(400, 'invalid');
     }
     if (instanceId === undefined && (await this.store.list()).some((r) => r.id === id)) return refuse(409, 'duplicate');
     const shape = this.training.sessionCards(itemId, itemVersion);
@@ -531,10 +543,22 @@ export class HistoryService {
     if (cards.length !== shape.cards.length) return refuse(400, 'cards-mismatch');
     const kept: CardRecord[] = [];
     for (const [i, card] of shape.cards.entries()) {
-      const sent = cards[i] as { cardId: string; itemVersion: string; setsDone: number; cues: number[] };
+      const sent = cards[i] as { cardId: string; itemVersion: string; setsDone: number; cues: number[]; actualCounts?: Omit<StoredActualCount, 'enteredBy'>[] };
       if (sent.cardId !== card.cardId || sent.itemVersion !== card.itemVersion) return refuse(400, 'cards-mismatch');
       if (sent.setsDone > card.dose.sets || sent.cues.length > sent.setsDone) return refuse(400, 'cards-mismatch');
       if (sent.cues.some((n) => n >= card.cues.length)) return refuse(400, 'cards-mismatch');
+      const counts = sent.actualCounts;
+      if (counts) {
+        const keys = new Set<string>();
+        for (const count of counts) {
+          const key = `${count.set}:${count.side}`;
+          const partialSide = card.dose.per_side && count.set === sent.setsDone + 1 && count.side === 1;
+          if (card.dose.kind === 'hold' || count.unit !== card.dose.kind || !card.dose.reps ||
+              count.value > card.dose.reps || count.set > card.dose.sets ||
+              (count.set > sent.setsDone && !partialSide) || count.side > (card.dose.per_side ? 2 : 1) || keys.has(key)) return refuse(400, 'cards-mismatch');
+          keys.add(key);
+        }
+      }
       kept.push({
         cardId: card.cardId,
         itemVersion: card.itemVersion,
@@ -543,6 +567,7 @@ export class HistoryService {
         setsPlanned: card.dose.sets,
         dose: recordDose(card.dose),
         cueIds: [...sent.cues],
+        ...(counts !== undefined ? { actualCounts: counts.map((count) => ({ ...count, enteredBy: 'keeper' as const })) } : {}),
       });
     }
     const record: HistoryRecord = { id, date, itemId, itemVersion, title: shape.title, outcome: ending, cards: kept, at: this.clock() };
@@ -593,6 +618,8 @@ export class HistoryService {
         work: workText(c.dose),
         goodCount: c.cueIds.length,
         goodCues: good,
+        counted: c.dose.kind !== 'hold',
+        actualCounts: c.actualCounts ?? null,
         ...(c.cardId === 'squat-to-box' ? { itemVersion: c.itemVersion, squatSets: c.squatSets ?? [] } : {}),
       };
     });

@@ -142,4 +142,8 @@ export interface CardLog {
   setsDone: number;
   /** One cue id for each set the parent rated good. */
   cues: number[];
+  /** Counts confirmed by the keeper; not a parent form or safety assessment. */
+  actualCounts?: ActualCount[];
 }
+
+export type ActualCount = { set: number; side: number; value: number; unit: 'reps' | 'contacts' | 'efforts' };

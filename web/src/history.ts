@@ -16,6 +16,8 @@ export interface HistoryCard {
   goodCues: string[];
   itemVersion?: string;
   squatSets?: ({ actualReps: number; clean: boolean; revision: number } | null)[];
+  counted?: boolean;
+  actualCounts?: { set: number; side: number; value: number; unit: 'reps' | 'contacts' | 'efforts'; enteredBy: 'keeper' }[] | null;
 }
 
 export interface HistorySession {

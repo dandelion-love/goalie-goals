@@ -146,12 +146,15 @@ export function reduce(steps: Step[], s: PlayerState, action: Action): PlayerSta
         return target && p.reps < target ? { ...s, phase: { ...p, reps: p.reps + 1 } } : s;
       }
       if (action.type !== 'next') return s;
-      if (dose.per_side && p.side === 1) return { ...s, phase: { kind: 'work', set: p.set, side: 2, reps: 0 } };
+      const cards = dose.kind !== 'hold' && p.reps > 0
+        ? logCard(steps, s, (log) => ({ ...log, actualCounts: [...(log.actualCounts ?? []), { set: p.set, side: p.side, value: p.reps, unit: dose.kind as 'reps' | 'contacts' | 'efforts' }] }))
+        : s.cards;
+      if (dose.per_side && p.side === 1) return { ...s, cards, phase: { kind: 'work', set: p.set, side: 2, reps: 0 } };
       return {
         ...s,
         phase: { kind: 'feedback', set: p.set },
         setsDone: s.setsDone + 1,
-        cards: logCard(steps, s, (log) => ({ ...log, setsDone: log.setsDone + 1 })),
+        cards: logCard(steps, { ...s, cards }, (log) => ({ ...log, setsDone: log.setsDone + 1 })),
         feedback: null,
       };
     case 'feedback': {

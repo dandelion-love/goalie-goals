@@ -14,7 +14,7 @@ function formatDay(date: string): string {
 }
 
 function cardLine(c: HistoryCard): string {
-  return `${c.name}: ${c.setsDone} of ${c.setsPlanned} ${c.setsPlanned === 1 ? 'set' : 'sets'}, ${c.work}`;
+  return `${c.name}: ${c.setsDone} of ${c.setsPlanned} ${c.setsPlanned === 1 ? 'set' : 'sets'}, target ${c.work}`;
 }
 
 function goodLine(c: HistoryCard): string | null {
@@ -85,6 +85,8 @@ function SessionLine({ session, parent, fetchImpl, onSaved }: { session: History
             return (
               <li key={c.cardId}>
                 <span>{cardLine(c)}</span>
+                {c.counted && !c.actualCounts?.length && <span className="meta">Actual count unavailable.</span>}
+                {c.actualCounts?.map((count) => <span className="meta" key={`${count.set}:${count.side}`}>Set {count.set}{c.work.includes('each side') ? `, side ${count.side}` : ''}: {count.value} {count.unit} (keeper entered).</span>)}
                 {good && <span className="meta">{good}</span>}
                 {c.cardId === 'squat-to-box' && c.squatSets?.map((s, index) => s &&
                   <span className="meta" key={index}>Set {index + 1}: {s.actualReps} reps, {s.clean ? 'all clean' : 'not all clean'} (parent confirmed).</span>)}
