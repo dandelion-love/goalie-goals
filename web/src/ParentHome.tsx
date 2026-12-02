@@ -1,3 +1,4 @@
+import { PausedSpringProposal } from './PausedSpringProposal';
 import { memo, startTransition, useCallback, useRef, useState } from 'react';
 import type { Layout } from './layout';
 import { History as HistoryPanel, ParentInbox as InboxPanel } from './ApprovalScreens';
@@ -12,6 +13,7 @@ import { EquipmentCatalog } from './EquipmentCatalog';
 import { ProgressionLibrary } from './ProgressionLibrary';
 import { RoleShell, useDestination } from './RoleShell';
 import { Button } from './Interface';
+import { TrainingEvidenceExport } from './TrainingEvidenceExport';
 
 const PARENT_DESTINATIONS = [{ id: 'inbox', label: 'Inbox' }, { id: 'plan', label: 'Plan' }, { id: 'progress', label: 'Progress' }, { id: 'equipment', label: 'Equipment' }, { id: 'tree', label: 'Progression' }, { id: 'settings', label: 'Reset' }] as const;
 
@@ -72,12 +74,14 @@ export function ParentHome({ layout, fetchImpl, epoch = 0 }: { layout: Layout; f
       {/* Recent sessions (story 113): their own panel, apart from the approvals history. */}
       <div hidden={destination !== 'progress'}>
       <Reveal open={sessionsOpen}>
+        <TrainingEvidenceExport key={`${epoch}:${answered}`} fetchImpl={fetchImpl} />
         <SessionHistory parent fetchImpl={fetchImpl} refresh={answered + epoch} onSettled={onSessions} />
       </Reveal>
       </div>
       <div hidden={destination !== 'plan'}>
       <Reveal open={daysOpen}>
         <TrainingDays fetchImpl={fetchImpl} onChange={changed} onSettled={onDays} />
+        <PausedSpringProposal fetchImpl={fetchImpl} refresh={answered + epoch} onSaved={() => { changed(); navigate('inbox'); }} />
         <Button onClick={() => navigate('equipment')}>Equipment</Button>
       </Reveal>
       </div>

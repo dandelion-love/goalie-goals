@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import css from './styles.css?raw';
 import { App } from './App';
 import { RESUME_TEXT, SessionPlayer, WAKE_FALLBACK_TEXT } from './SessionPlayer';
-import { STOP_UNDO_MS } from './player';
+import { cueForSet, STOP_UNDO_MS } from './player';
 import { cascaded, parseRules, px } from './cssCascade';
 import { KEEP_AWAKE_TAP_MS } from './Countdown';
 import { fetchToday, type SessionResult } from './training';
@@ -76,6 +76,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   setViewport(1024, 768);
+});
+
+it('shows the paused squat pose and keeps the pause cue visible through both sets', () => {
+  const ordinary = { ...BRIDGE, id: 'squat-to-box', cues: ['Hips back first', 'Knees follow toes'] };
+  const paused = { ...ordinary, id: 'squat-to-box-pause', name: 'Paused box squat', cues: [...ordinary.cues, 'Pause above box'] };
+  const { container } = render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [paused] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
+
+  click('See instructions');
+  const instructions = screen.getByRole('region', { name: 'Paused box squat instructions' });
+  expect(within(instructions).getByRole('img', { name: 'Keeper holding the squat just above a box' })).toBeTruthy();
+  expect(within(instructions).getByText('Pause above box')).toBeTruthy();
+  click('Done, return to set');
+  click('Start set 1');
+  expect(container.querySelector('.set-cue')?.textContent).toContain('Pause above box');
+  click('Set done');
+  click('Skip');
+  click('Skip rest');
+  expect(container.querySelector('.set-cue')?.textContent).toContain('Pause above box');
+  expect(cueForSet(ordinary, 1)).toBe('Hips back first');
+  expect(cueForSet(ordinary, 2)).toBe('Knees follow toes');
 });
 
 it('holds the timed set while instructions are open and resumes the same timer', () => {
@@ -682,4 +702,18 @@ describe('AC3: no approved session for today', () => {
     expect(today.today?.itemVersion).toBe('sha256:session2');
     expect(today.lastApproved).toBeNull();
   });
+});
+
+it('offers a participation result and progression link only after a completed session', () => {
+  const exit = vi.fn();
+  const card = { ...BRIDGE, dose: { ...BRIDGE.dose, sets: 1 } };
+  render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [card] })} layout="medium" wakeLock={fakeWake('active')} onExit={exit} />);
+  click('Start set 1');
+  click('Finish set');
+  fireEvent.change(screen.getByLabelText(/Actual reps completed/), { target: { value: '8' } });
+  click('Confirm set');
+  click('Skip');
+  expect(screen.getByText('You showed up and completed your practice.')).toBeTruthy();
+  click('Explore progression');
+  expect(exit).toHaveBeenCalledWith('tree');
 });

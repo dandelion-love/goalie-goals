@@ -94,6 +94,10 @@ export function praiseFor(cue: string): string {
  */
 export function cueForSet(card: Card, set: number): string | null {
   if (!card.cues.length) return null;
+  if (card.id === 'squat-to-box-pause') {
+    const pauseCue = card.cues.find((cue) => cue === 'Pause above box');
+    if (pauseCue) return pauseCue;
+  }
   return card.cues[(Math.max(1, set) - 1) % card.cues.length];
 }
 
@@ -165,18 +169,20 @@ export function reduce(steps: Step[], s: PlayerState, action: Action): PlayerSta
       };
     case 'feedback': {
       if (action.type === 'rep') return s;
-      // The rating is kept as the cue's position in the card's list, never its text (story 113).
+      // Keep the approved cue position with its set. A skipped set has no positive mark.
       const cueId = action.type === 'praise' ? step.card.cues.indexOf(action.cue) : -1;
+      const cards = logCard(steps, s, (log) => cueId < 0
+        ? { ...log, setFeedback: log.setFeedback ?? [] }
+        : { ...log, cues: [...log.cues, cueId], setFeedback: [...(log.setFeedback ?? []), { set: p.set, cueId }] });
       const praised =
         action.type === 'praise'
           ? {
               praised: [...s.praised, action.cue],
               feedback: praiseFor(action.cue),
-              cards: cueId < 0 ? s.cards : logCard(steps, s, (log) => ({ ...log, cues: [...log.cues, cueId] })),
             }
           : { feedback: null };
-      if (p.set < dose.sets) return { ...s, ...praised, phase: { kind: 'rest', set: p.set } };
-      const moved = nextStep(steps, s);
+      if (p.set < dose.sets) return { ...s, ...praised, cards, phase: { kind: 'rest', set: p.set } };
+      const moved = nextStep(steps, { ...s, cards });
       return { ...moved, ...praised, outcome: moved.outcome, feedback: praised.feedback };
     }
     case 'rest':

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { aboutMinutes, fetchToday, localDate, type Session, type Today } from './training';
 import { LoadError, Skeleton, useSettled } from './Loading';
-import type { OfflineStore } from './offline';
+import { useOnline, type OfflineStore } from './offline';
 import { precacheFigures } from './figures';
 import { nextText, type NextSession } from './week';
 import { Button, StatusLabel } from './Interface';
@@ -79,6 +79,7 @@ export function TodayPanel({
   const [state, setState] = useState<Load>({ kind: 'loading' });
   const [resting, setResting] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const online = useOnline();
   const date = localDate(now());
   const saved = cache?.readToday(date) ?? null;
   useSettled(state.kind !== 'loading', onSettled);
@@ -102,7 +103,7 @@ export function TodayPanel({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchImpl, cache, refresh, attempt]);
+  }, [fetchImpl, cache, refresh, attempt, online]);
 
   return (
     <article className="card today" aria-labelledby="today-title" aria-busy={state.kind === 'loading'}>
@@ -125,8 +126,8 @@ export function TodayPanel({
       )}
       {state.kind === 'ready' && (
         <>
-          <TodayBody today={state.data} doneToday={doneToday} next={next} resting={resting} onRest={() => setResting(true)} onStart={onStart} />
-          {state.saved && <p className="meta"><StatusLabel>Saved on this device.</StatusLabel></p>}
+          <TodayBody today={state.data} doneToday={doneToday} next={next} resting={resting} onRest={() => setResting(true)} onStart={onStart} online={online && !state.saved} />
+          {state.saved && <><p className="meta"><StatusLabel>Saved on this device.</StatusLabel></p>{(state.data.today?.requiresOnlineStart || state.data.lastApproved?.requiresOnlineStart) && <button type="button" className="secondary" onClick={() => setAttempt((n) => n + 1)}>Retry connection</button>}</>}
         </>
       )}
     </article>
@@ -141,6 +142,7 @@ function TodayBody({
   onRest,
   onStart,
   disabled = false,
+  online = true,
 }: {
   today: Today;
   doneToday: boolean;
@@ -149,6 +151,7 @@ function TodayBody({
   onRest: () => void;
   onStart: (session: Session) => void;
   disabled?: boolean;
+  online?: boolean;
 }) {
   if (today.paused) return <p className="done-today">Training is paused until your parent clears it. Rest today.</p>;
   if (today.returnPending) return <p className="done-today">A return plan is needed before training. Rest today.</p>;
@@ -166,17 +169,20 @@ function TodayBody({
 
   if (today.today) {
     const session = today.today;
+    const reconnect = !online && !!session.requiresOnlineStart;
     return (
       <>
-        <Button variant="primary" className="session-control wide" disabled={disabled} onClick={() => onStart(session)}>
+        <Button variant="primary" className="session-control wide" disabled={disabled || reconnect} onClick={() => onStart(session)}>
           Start session
         </Button>
+        {reconnect && <p role="status">Reconnect to start this approved session.</p>}
         <LessonPath session={session} label="Today's session" />
       </>
     );
   }
 
   const last = today.lastApproved;
+  const reconnect = !online && !!last?.requiresOnlineStart;
   return (
     <div className="fallback">
       <p>
@@ -187,7 +193,7 @@ function TodayBody({
       </p>
       <div className="actions">
         {last && (
-          <button type="button" className="primary session-control" disabled={disabled} onClick={() => onStart(last)}>
+          <button type="button" className="primary session-control" disabled={disabled || reconnect} onClick={() => onStart(last)}>
             Do last version
           </button>
         )}
@@ -195,6 +201,7 @@ function TodayBody({
           Rest today
         </button>
       </div>
+      {reconnect && <p role="status">Reconnect to start this approved session.</p>}
       {last && <LessonPath session={last} label="Last approved version" />}
     </div>
   );

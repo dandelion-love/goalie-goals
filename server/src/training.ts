@@ -14,8 +14,8 @@ import type { ApprovalRequest, ApprovalService, ItemContent } from './approvals.
 import type { Role } from './roles.js';
 import { itemVersion } from './approvals.js';
 import { asObject, type FsDb } from './firestoreDb.js';
-import { cardSeconds, doseText, type CardSource, type ContentLibrary, type Dose, type ExerciseCard } from './content.js';
-import { DossierService, type ClientDossier } from './dossiers.js';
+import { cardSeconds, doseText, type CardSource, type ContentLibrary, type DossierSource, type Dose, type ExerciseCard } from './content.js';
+import { DossierService, dossierSnapshot, type ClientDossier } from './dossiers.js';
 import { MemoryEquipmentStore, type EquipmentStore } from './equipment.js';
 
 /** A timed, low-risk move in a warm-up or cool-down (no equipment, no jumping). */
@@ -322,6 +322,7 @@ export class TrainingService {
   readonly plan: TrainingPlan;
   private readonly snapshots: MemorySnapshotStore;
   private readonly archivedGates = new Map<string, () => Promise<boolean>>();
+  private readonly archivedDecisionDossiers = new Map<string, ClientDossier>();
   private readonly startedStore: StartedStore | undefined;
   readonly equipment: EquipmentStore;
   /** Exercise dossiers (story 115), approved like the cards they explain. */
@@ -362,11 +363,14 @@ export class TrainingService {
     return this.content;
   }
 
-  /** Restore a verified archived card snapshot without scheduling or approving it. */
-  registerArchivedCard(source: CardSource, available: () => Promise<boolean>): void {
+  /** The archive may pair a dossier with this card for parent decision context. */
+  registerArchivedCard(source: CardSource, available: () => Promise<boolean>, pairedDossier?: DossierSource): void {
     const snap = cardSnapshot(source);
     this.snapshots.cards.set(snap.itemVersion, snap);
     this.archivedGates.set(snap.itemVersion, available);
+    if (pairedDossier?.dossier.id === source.card.id) {
+      this.archivedDecisionDossiers.set(snap.itemVersion, dossierSnapshot(pairedDossier, source.card.name).client);
+    }
   }
 
   private async mayShowCard(version: string): Promise<boolean> {
@@ -391,7 +395,8 @@ export class TrainingService {
       // A current dossier is independently versioned. Do not attach it to an older card
       // snapshot when the current card no longer matches that request.
       const current = this.content.cards.get(card.id);
-      const dossier = current?.contentHash === snap.source.contentHash ? this.dossiers.currentForCard(card.id) : null;
+      const archivedDossier = this.archivedDecisionDossiers.get(snap.itemVersion);
+      const dossier = archivedDossier ?? (current?.contentHash === snap.source.contentHash ? this.dossiers.currentForCard(card.id) : null);
       return {
         name: card.name,
         itemVersion: snap.itemVersion,
@@ -400,6 +405,7 @@ export class TrainingService {
         setup: Object.values(card.setup),
         needs: card.needs ?? null,
         dossier,
+        ...(archivedDossier ? { dossierMatchesCard: true } : {}),
       };
     });
   }
@@ -465,6 +471,59 @@ export class TrainingService {
     };
     this.snapshots.sessions.set(snap.itemVersion, snap);
     return snap;
+  }
+
+  /** Date-specific proposal using the already registered, reviewed paused squat snapshot. */
+  async pausedSpringProposal(date: string, cardVersion: string, historical = false) {
+    const original = historical ? this.plan.sessions?.().find((template) => template.id === 'spring-legs') ?? null : this.plan.sessionFor(date);
+    const selected = this.snapshots.cards.get(cardVersion);
+    if (!original || original.id !== 'spring-legs' || !original.cardIds.includes('squat-to-box') ||
+        !selected || selected.source.card.id !== 'squat-to-box-pause') return null;
+    if (!historical && (!(await this.mayShowCard(cardVersion)) || !(await this.approvals.isApproved(selected.itemId, selected.itemVersion)))) return null;
+    const current = this.currentSession(original);
+    if (!current || (!historical && !(await this.playable(current)))) return null;
+    const template: SessionTemplate = { ...original, id: `spring-legs-paused-${date}`, cardIds: original.cardIds.map((id) => id === 'squat-to-box' ? 'squat-to-box-pause' : id) };
+    const cards = current.cards.map((card) => card.source.card.id === 'squat-to-box' ? selected : card);
+    const minutes = sessionMinutes(template, cards);
+    if (minutes > 15) return null;
+    const content: ItemContent = {
+      title: `Session: ${template.title} (${date})`,
+      detail: [`About ${minutes} minutes.`, `Warm-up: ${movesText(template.warmUp)}.`, ...cards.map((card) => `${card.source.card.name}: ${doseText(card.source.card.dose)}.`), `Cool-down: ${movesText(template.coolDown)}.`].join(' '),
+      binding: JSON.stringify({ date, warmUp: template.warmUp, coolDown: template.coolDown, cards: cards.map((card) => card.itemVersion) }),
+    };
+    const snapshot: SessionSnapshot = { template, itemId: sessionItemId(template.id), itemVersion: itemVersion(content), content, cards };
+    this.snapshots.sessions.set(snapshot.itemVersion, snapshot);
+    return snapshot;
+  }
+
+  async pausedSpringOptions(start: string) {
+    const version = [...this.snapshots.cards.values()].find((card) => card.source.card.id === 'squat-to-box-pause')?.itemVersion;
+    if (!version) return [];
+    const first = Date.parse(`${start}T00:00:00Z`);
+    const options = [];
+    for (let day = 0; day < 28; day++) {
+      const date = new Date(first + day * 86400000).toISOString().slice(0, 10);
+      if (this.plan.sessionFor(date)?.id !== 'spring-legs') continue;
+      const preview = await this.previewPausedSpring(date, version);
+      if (preview) options.push({ date, cardVersion: version, ...preview });
+    }
+    return options;
+  }
+
+  async previewPausedSpring(date: string, cardVersion: string) {
+    const snapshot = await this.pausedSpringProposal(date, cardVersion);
+    return snapshot ? { itemId: snapshot.itemId, itemVersion: snapshot.itemVersion, content: snapshot.content, cards: snapshot.cards.map((card) => ({ id: card.source.card.id, name: card.source.card.name, itemVersion: card.itemVersion, dose: card.source.card.dose, doseText: doseText(card.source.card.dose) })) } : null;
+  }
+
+  async proposePausedSpring(date: string, cardVersion: string, expectedSessionVersion: string) {
+    const snapshot = await this.pausedSpringProposal(date, cardVersion);
+    return snapshot && snapshot.itemVersion === expectedSessionVersion ? this.approvals.propose({ kind: 'plan', itemId: snapshot.itemId, content: snapshot.content }) : null;
+  }
+
+  /** Restore a date-bound proposal snapshot after a process restart. */
+  async restorePausedSpring(date: string, historical = false) {
+    const version = [...this.snapshots.cards.values()].find((card) => card.source.card.id === 'squat-to-box-pause')?.itemVersion;
+    return version ? this.pausedSpringProposal(date, version, historical) : null;
   }
 
   /** Resolve the exact version of a return template; merely resolving never approves it. */
@@ -536,6 +595,10 @@ export class TrainingService {
     const template = this.plan.sessionFor(date);
     if (!template) return { date, planned: false, today: null, lastApproved: null, waiting };
 
+    if (template.id === 'spring-legs') {
+      const variant = await this.restorePausedSpring(date);
+      if (variant && await this.playable(variant)) return { date, planned: true, today: { ...(await this.sessionToClient(variant)), requiresOnlineStart: true }, lastApproved: null, waiting };
+    }
     const current = this.currentSession(template);
     if (current && (await this.playable(current))) {
       return { date, planned: true, today: await this.sessionToClient(current), lastApproved: null, waiting };

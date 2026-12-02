@@ -11,7 +11,11 @@ import type { ResetPainGate } from './householdReset.js';
 import { GENERATION_HEADER, requestGeneration } from './generation.js';
 import type { ReturnFlow } from './returnFlow.js';
 import { APPROVALS_COLLECTION, readRequest } from './approvals.js';
-import type { FsDb } from './firestoreDb.js';
+import { asObject, type FsDb } from './firestoreDb.js';
+import { evidenceRevisionRef, readEvidenceRevision } from './evidenceRevision.js';
+import { PAIN_COLLECTION, PAIN_DOC, readPainReport } from './pain.js';
+import { SCHEDULE_COLLECTION, SCHEDULE_DOC } from './schedule.js';
+import { WeeklyPlan } from './weeklyPlan.js';
 
 export function registerTrainingRoutes(
   app: FastifyInstance,
@@ -28,6 +32,49 @@ export function registerTrainingRoutes(
     const role = await roles.roleFor(account);
     return role === 'keeper' || role === 'parent';
   }
+
+  const validProposalDate = (date: string) => {
+    if (!DATE_RE.test(date)) return false;
+    const value = Date.parse(`${date}T00:00:00Z`), now = Date.parse(`${utcDate(clock())}T00:00:00Z`);
+    return Number.isFinite(value) && new Date(value).toISOString().slice(0, 10) === date && value >= now - 86400000 && value <= now + 28 * 86400000;
+  };
+  const scheduleMatches = async () => {
+    if (!db || !(training.plan instanceof WeeklyPlan)) return false;
+    const snap = await db.collection(SCHEDULE_COLLECTION).doc(SCHEDULE_DOC).get();
+    const changes = snap.exists ? asObject(snap.data())?.changes : [];
+    return Array.isArray(changes) && JSON.stringify(changes) === JSON.stringify(training.plan.changeLog());
+  };
+  const proposalAllowed = async () => await scheduleMatches() && !(await isPaused()) && (!(await returnPending()) || (await returnFlow?.status())?.state === 'complete');
+  app.get<{ Querystring: { start?: string } }>('/api/training/paused-spring-options', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (await roles.roleFor(req.identity!.account) !== 'parent') return reply.code(403).send({ error: 'forbidden' });
+    const start = req.query.start;
+    if (!start || !validProposalDate(start)) return reply.code(400).send({ error: 'invalid' });
+    if (!(await proposalAllowed())) return { options: [], held: true };
+    const options = await training.pausedSpringOptions(start);
+    return { options: options.filter((option) => validProposalDate(option.date)), held: false };
+  });
+  app.get<{ Querystring: { date?: string; cardVersion?: string } }>('/api/training/paused-spring-preview', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (await roles.roleFor(req.identity!.account) !== 'parent') return reply.code(403).send({ error: 'forbidden' });
+    const { date, cardVersion } = req.query;
+    if (!date || !cardVersion || !validProposalDate(date)) return reply.code(400).send({ error: 'invalid' });
+    if (!(await proposalAllowed())) return reply.code(409).send({ error: 'held' });
+    return await training.previewPausedSpring(date, cardVersion) ?? reply.code(409).send({ error: 'unavailable' });
+  });
+  app.post<{ Body: { date?: string; cardVersion?: string; sessionVersion?: string } }>('/api/training/paused-spring-proposal', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (await roles.roleFor(req.identity!.account) !== 'parent') return reply.code(403).send({ error: 'forbidden' });
+    if (gate && !gate.beginWrite()) return reply.code(409).send({ error: 'reset-in-progress' });
+    try {
+      if (currentGeneration && requestGeneration(req.headers[GENERATION_HEADER]) !== currentGeneration()) return reply.code(409).send({ error: 'stale_generation' });
+      const { date, cardVersion, sessionVersion } = req.body ?? {};
+      if (typeof date !== 'string' || typeof cardVersion !== 'string' || typeof sessionVersion !== 'string' || !validProposalDate(date)) return reply.code(400).send({ error: 'invalid' });
+      if (!(await proposalAllowed())) return reply.code(409).send({ error: 'held' });
+      const proposal = await training.proposePausedSpring(date, cardVersion, sessionVersion);
+      return proposal ? { requestId: proposal.id, state: proposal.state } : reply.code(409).send({ error: 'unavailable' });
+    } finally { gate?.endWrite(); }
+  });
 
   // Today's approved session, or the fallback (last approved version, else rest).
   // `?date=YYYY-MM-DD` is the device's local date; the server's UTC date otherwise.
@@ -63,6 +110,21 @@ export function registerTrainingRoutes(
       if (typeof itemId !== 'string' || typeof itemVersion !== 'string') {
         return reply.code(400).send({ error: 'invalid' });
       }
+      const special = itemId.startsWith('session-spring-legs-paused-');
+      let expectedRevision: unknown = null;
+      let expectedSchedule = '';
+      if (special) {
+        const scheduled = itemId.slice('session-spring-legs-paused-'.length);
+        if (!db || typeof date !== 'string' || date !== scheduled || !validProposalDate(date) || late === true || typeof instanceId !== 'string') return reply.code(409).send({ error: 'online_start_required' });
+        const revision = await evidenceRevisionRef(db).get();
+        expectedRevision = revision.exists ? revision.get('value') : null;
+        const schedule = await db.collection(SCHEDULE_COLLECTION).doc(SCHEDULE_DOC).get();
+        const changes = schedule.exists ? asObject(schedule.data())?.changes : [];
+        if (!(training.plan instanceof WeeklyPlan) || !Array.isArray(changes) || JSON.stringify(changes) !== JSON.stringify(training.plan.changeLog())) return reply.code(409).send({ error: 'unavailable' });
+        expectedSchedule = JSON.stringify(changes);
+        const restored = await training.restorePausedSpring(date);
+        if (!restored || restored.itemId !== itemId || restored.itemVersion !== itemVersion) return reply.code(409).send({ error: 'not_approved' });
+      }
       if (instanceId !== undefined && (typeof instanceId !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(instanceId) || !history)) return reply.code(400).send({ error: 'invalid' });
       if (gate && !gate.beginWrite()) return reply.code(409).send({ error: 'reset-in-progress' });
       try {
@@ -80,6 +142,16 @@ export function registerTrainingRoutes(
       const guarded: StartGuard | undefined = applyGuard && db ? async (tx, instance) => {
         const admitted = await startGuard(tx, instance);
         if (!admitted.allowed) return admitted;
+        if (special) {
+          if (await readEvidenceRevision(tx, evidenceRevisionRef(db)) !== expectedRevision) return { allowed: false };
+          const schedule = await tx.get(db.collection(SCHEDULE_COLLECTION).doc(SCHEDULE_DOC));
+          if (JSON.stringify(schedule.exists ? asObject(schedule.data())?.changes : []) !== expectedSchedule) return { allowed: false };
+          const pain = await tx.get(db.collection(PAIN_COLLECTION).doc(PAIN_DOC));
+          const reports = pain.exists ? asObject(pain.data())?.reports : [];
+          if (!Array.isArray(reports)) return { allowed: false };
+          const parsed = reports.map(readPainReport);
+          if (parsed.some((report) => !report || !report.clearedAt)) return { allowed: false };
+        }
         for (const ref of refs ?? []) {
           const request = readRequest(ref.id, (await tx.get(db.collection(APPROVALS_COLLECTION).doc(ref.id))).data());
           if (!request || request.state !== 'approved' || request.itemId !== ref.itemId || request.itemVersion !== ref.itemVersion) return { allowed: false };

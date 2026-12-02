@@ -165,14 +165,16 @@ describe('the card logs for the session history (story 113)', () => {
     ]);
     expect(s.outcome).toBe('hurt');
     expect(s.cards).toEqual([
-      { cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 2, cues: [2, 0] },
-      { cardId: 'glute-bridge', itemVersion: BRIDGE.itemVersion, setsDone: 1, cues: [1] },
+      { cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 2, cues: [2, 0], setFeedback: [{ set: 1, cueId: 2 }, { set: 2, cueId: 0 }] },
+      { cardId: 'glute-bridge', itemVersion: BRIDGE.itemVersion, setsDone: 1, cues: [1], setFeedback: [{ set: 1, cueId: 1 }] },
     ]);
     // The cue text stays on the screen's own list; the log holds ids only.
     expect(JSON.stringify(s.cards)).not.toContain(PLANK.cues[2]);
   });
 
-  it('a skipped rating counts the set and no cue', () => {
-    expect(run([...warm, next, next, next]).cards[0]).toMatchObject({ setsDone: 1, cues: [] });
+  it('keeps a positive cue on the second set when the first was skipped', () => {
+    expect(run([...warm, next, next, next]).cards[0]).toMatchObject({ setsDone: 1, cues: [], setFeedback: [] });
+    expect(run([...warm, next, next, next, next, next, { type: 'praise', cue: PLANK.cues[0] }]).cards[0])
+      .toMatchObject({ setsDone: 2, cues: [0], setFeedback: [{ set: 2, cueId: 0 }] });
   });
 });

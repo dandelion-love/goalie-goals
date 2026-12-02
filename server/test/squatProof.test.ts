@@ -73,6 +73,9 @@ it.each(['memory', 'firestore'])('%s proof is exact, revocable and invalidated b
   expect(await service.attest({ ...attestation, orderedRecordIds: [...ids].reverse() })).toBe(false);
   expect(await service.attest(attestation)).toBe(true);
   expect(await service.status()).toBe('ready-for-parent');
+  const cited = await service.statusEvidence();
+  expect(cited.status).toBe('ready-for-parent');
+  expect(cited.sources.map((source) => source.id)).toEqual(ids);
   const otherDose = new SquatProofService(history, proofs, async () => ({ revision: pauseRevision, anyPain }), async () => approved, () => now, { reps: 10, version: 'card-v1' });
   expect(await otherDose.status()).toBe('unknown');
   const saved = (await proofs.read())!;
@@ -88,6 +91,7 @@ it.each(['memory', 'firestore'])('%s proof is exact, revocable and invalidated b
   expect(await service.attest(attestation)).toBe(true);
   approved = false;
   expect(await service.status()).toBe('unknown');
+  expect(await service.statusEvidence()).toEqual({ status: 'unknown', sources: [] });
   approved = true;
   pauseRevision = 'new-pause';
   expect(await service.status()).toBe('unknown');
@@ -164,4 +168,15 @@ it('cannot use local-date changes to make two simultaneous starts qualify', asyn
   const service = new SquatProofService(history, proofs, async () => ({ revision: 'clear', anyPain: false }), async () => true, () => new Date('2026-01-08T12:00:00Z'));
   expect(await service.reviewWindow()).toBeNull();
   expect(await service.status()).toBe('unknown');
+});
+
+it('cites the exact single verified session and removes the citation when safety changes', async () => {
+  const history = new MemoryHistoryStore(), proofs = new MemorySquatProofStore();
+  const id = await record(history, 2);
+  let held = false;
+  const service = new SquatProofService(history, proofs, async () => ({ revision: held ? 'changed' : 'clear', anyPain: held }), async () => true, () => new Date('2026-01-05T12:00:00Z'));
+  expect(await service.attest({ orderedRecordIds: [id], allDevicesSynced: true, growthClear: true, breakRestartClear: true, stepDownClear: true })).toBe(true);
+  expect(await service.statusEvidence()).toEqual({ status: 'one-qualifying', sources: [{ id, date: '2026-01-05', title: 'Example' }] });
+  held = true;
+  expect(await service.statusEvidence()).toEqual({ status: 'held', sources: [] });
 });

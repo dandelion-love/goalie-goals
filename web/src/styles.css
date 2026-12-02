@@ -315,6 +315,14 @@ button:active:not(:disabled) {
   gap: var(--space-2);
 }
 
+/* Reference summaries stay compact; their source and recorded values open on request. */
+.starting-references, .starting-reference { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.starting-reference summary { min-height: var(--target); padding: var(--space-2) 0; cursor: pointer; }
+.evidence-export form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
+.evidence-export label { display: grid; min-width: 0; max-width: 100%; }
+.evidence-export input { max-width: 100%; }
+.evidence-export pre { max-height: 50dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* Recent sessions (story 113): one line a session; opening it shows each card. */
 .session-list {
   margin: 0;
@@ -1411,7 +1419,25 @@ button:active:not(:disabled) {
 .trading-card-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-bold); }
 .trading-card-footer .trading-card-state { padding: var(--space-1); border: var(--hairline) solid var(--action-ink); border-radius: var(--radius-pill); }
 .trading-card-action { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.squat-guidance-compact { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); min-width: 0; padding: var(--space-1); font-weight: var(--weight-bold); }
+.squat-guidance-dialog { padding: var(--space-4); overflow-wrap: anywhere; }
 .trading-card-hero { max-width: var(--measure-notice); margin: var(--space-4) auto; }
+.exercise-card-notices { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.exercise-card-notices:empty { display: none; }
+.exercise-card-notices > * { flex: 1 1 auto; }
+.practice-trend-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  min-height: var(--target);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+}
+.practice-trend-bars { height: 1.5rem; display: flex; align-items: end; gap: var(--space-1); }
+.practice-trend-bars > span { width: var(--space-2); border-radius: var(--hairline); background: currentColor; }
+.practice-trend-sources { padding-inline-start: var(--space-4); }
+.practice-trend-sources button { font-size: var(--text-sm); min-height: var(--target); }
 .tree-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr)); gap: var(--space-2); }
 .equipment-catalog-detail.MuiCard-root { overflow: visible; }
 .equipment-catalog-hero { max-width: calc(var(--tile-min) * 2); }
@@ -1431,6 +1457,50 @@ button:active:not(:disabled) {
 .trading-card-flippable .trading-card-nameplate.with-back { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .trading-card-flippable .trading-card-art { flex: 1; min-height: 0; aspect-ratio: auto; }
 .trading-card-flippable .trading-card-copy { flex: 0 1 auto; }
+.trading-card-hero .trading-card-flippable { height: auto; }
+.trading-card-hero .trading-card-flippable .trading-card-art { flex: none; aspect-ratio: 3 / 2; }
+.trading-card-hero .trading-card-face-back { min-height: clamp(9rem, 33dvh, 15rem); }
+.trading-card-hero .muscle-map-compact .muscle-map-views svg { height: clamp(5rem, 18dvh, 9rem); }
+@media (orientation: landscape) and (max-height: 500px) {
+  .trading-card-hero { margin-block: var(--space-2); }
+  .exercise-card-notices:has(.squat-guidance-compact):has(.practice-trend-action) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .exercise-card-notices .squat-guidance-compact button {
+    min-height: var(--target);
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-sm);
+  }
+  .trading-card-hero .trading-card-flippable .trading-card-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-auto-rows: min-content;
+    align-items: start;
+  }
+  .trading-card-hero .trading-card-nameplate,
+  .trading-card-hero .exercise-card-notices,
+  .trading-card-hero .trading-card-face-back { grid-column: 1 / -1; }
+  .trading-card-hero .trading-card-flippable .trading-card-art {
+    grid-row: span 3;
+    height: clamp(5.5rem, 29dvh, 9rem);
+    aspect-ratio: auto;
+  }
+  .trading-card-hero .exercise-card-notices:has(.squat-guidance-compact):has(.practice-trend-action) + .trading-card-art {
+    height: clamp(5.5rem, 27dvh, 9rem);
+  }
+  .trading-card-hero .trading-card-flippable .trading-card-copy,
+  .trading-card-hero .trading-card-flippable .trading-card-footer { padding: var(--space-1); font-size: var(--text-sm); }
+  .trading-card-hero .trading-card-face-back:has(.muscle-map-compact) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-content: start;
+    align-items: center;
+    justify-items: center;
+  }
+  .trading-card-hero .muscle-map-compact { grid-row: span 2; width: 100%; }
+}
 .trading-card-flip { position: relative; z-index: 2; }
 .trading-card-nameplate .trading-card-flip { color: var(--text); }
 .trading-card-nameplate .trading-card-flip:hover { color: var(--text); background: var(--action-tint); }
@@ -1479,6 +1549,11 @@ button:active:not(:disabled) {
 .practice-instructions:not([hidden]) { position: fixed; z-index: 4; inset: 5.5rem 1rem 1rem; overflow: auto; padding: var(--space-3); background: var(--surface); color: var(--text); border: var(--hairline) solid var(--card-line); box-shadow: var(--shadow-2); }
 .practice-instructions .drill-figure { margin: var(--space-2) auto; }
 .practice-instructions .drill-figure img { display: block; width: 100%; max-height: 38dvh; object-fit: contain; }
+.practice-pause-figure figcaption { font-size: var(--text-xl); font-weight: 700; text-align: center; }
+@media (min-width: 36rem) and (max-height: 27.5rem) {
+  .practice-pause-figure { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: center; }
+  .practice-instructions .practice-pause-figure img { max-height: 42dvh; }
+}
 .countdown-options summary { cursor: pointer; min-height: 3.5rem; display: flex; align-items: center; text-decoration: underline; }
 @media (orientation: landscape) and (max-height: 700px) {
   .player-focus .practice-card .trading-card-inner { display: grid; grid-template-columns: minmax(0, 4fr) minmax(14rem, 1fr); align-items: start; }
