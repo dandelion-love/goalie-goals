@@ -65,6 +65,21 @@ const SESSIONS: HistorySession[] = [
 ];
 
 describe('squat evidence', () => {
+  it('shows keeper counts separately from the target and marks older counts unavailable', async () => {
+    const sample: HistorySession = { ...SESSIONS[0], cards: [
+      { ...SESSIONS[0].cards[1], counted: true, actualCounts: [
+        { set: 1, side: 1, value: 8, unit: 'reps', enteredBy: 'keeper' },
+        { set: 2, side: 1, value: 12, unit: 'reps', enteredBy: 'keeper' },
+      ] },
+      { ...SESSIONS[1].cards[1], cardId: 'older-bridge', counted: true, actualCounts: null },
+    ] };
+    render(<SessionHistory fetchImpl={(async () => json({ sessions: [sample] })) as typeof fetch} />);
+    fireEvent.click((await screen.findByText(/Jan 7: Strong middle/)).closest('summary')!);
+    expect(screen.getByText('Glute bridge: 2 of 2 sets, target 12 reps')).toBeTruthy();
+    expect(screen.getByText('Set 1: 8 reps (keeper entered).')).toBeTruthy();
+    expect(screen.getByText('Set 2: 12 reps (keeper entered).')).toBeTruthy();
+    expect(screen.getByText('Actual count unavailable.')).toBeTruthy();
+  });
   it.each([true, false])('shows qualifying evidence without claiming an unlock to parent=%s', async (parent) => {
     const fetchImpl = (async (input: RequestInfo | URL) => String(input) === '/api/history/squat-evidence'
       ? json({ status: 'ready-for-parent' }) : json({ sessions: [] })) as typeof fetch;
@@ -174,9 +189,9 @@ describe('recent sessions on both homes (AC2, AC5)', () => {
     const newest = items[0];
     fireEvent.click(newest.querySelector('summary')!);
     expect(newest.querySelector('details')!.open).toBe(true);
-    expect(within(newest).getByText('Front plank: 2 of 2 sets, 20 s hold')).toBeTruthy();
+    expect(within(newest).getByText('Front plank: 2 of 2 sets, target 20 s hold')).toBeTruthy();
     expect(within(newest).getByText('Looked good: Stay board-straight, Keep breathing.')).toBeTruthy();
-    expect(within(newest).getByText('Glute bridge: 2 of 2 sets, 12 reps')).toBeTruthy();
+    expect(within(newest).getByText('Glute bridge: 2 of 2 sets, target 12 reps')).toBeTruthy();
     expect(within(newest).getByText('Looked good: Ribs down.')).toBeTruthy();
     // A card version the server no longer knows: the count, without cue text.
     expect(within(items[2]).getByText('1 good-form cue.')).toBeTruthy();

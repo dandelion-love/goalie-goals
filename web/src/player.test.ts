@@ -119,6 +119,17 @@ describe('session player flow', () => {
 describe('the card logs for the session history (story 113)', () => {
   const warm = [next, next];
 
+  it('keeps each confirmed count with its set and side', () => {
+    const session = demoSession({ warmUp: [], coolDown: [], cards: [BRIDGE] });
+    const steps = stepsOf(session);
+    const actions: Action[] = [next, { type: 'set-reps', reps: 8 }, next, next, next, { type: 'set-reps', reps: 12 }, next];
+    const result = actions.reduce((state, action) => reduce(steps, state, action), initialState(steps));
+    expect(result.cards[0].actualCounts).toEqual([
+      { set: 1, side: 1, value: 8, unit: 'reps' },
+      { set: 2, side: 1, value: 12, unit: 'reps' },
+    ]);
+  });
+
   it('starts every card at zero sets, so a stop in the warm-up still names each card', () => {
     expect(run([next, { type: 'stop', outcome: 'stopped' }, { type: 'stop-final' }]).cards).toEqual([
       { cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 0, cues: [] },

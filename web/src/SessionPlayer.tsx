@@ -456,7 +456,7 @@ function CardStep({
         </p>
         {!confirmingReps ? <div className="actions"><button type="button" className="secondary session-control" onClick={() => { setActualReps(p.reps ? String(p.reps) : ''); setConfirmingReps(true); }}>Finish set</button></div> : <div className="rep-confirm">
           <label>Actual {unit} completed <input type="number" inputMode="numeric" min="1" max={target} value={actualReps} onChange={(event) => setActualReps(event.target.value)} /></label>
-          <p>Set completion is saved; the count is not saved.</p>
+          <p>Your entered count is saved with this set.</p>
           <button type="button" className="primary session-control" disabled={actualReps === '' || !Number.isInteger(Number(actualReps)) || Number(actualReps) < 1 || Number(actualReps) > target} onClick={() => onConfirmReps(Number(actualReps))}>Confirm set</button>
           <button type="button" className="secondary session-control" onClick={() => setConfirmingReps(false)}>Back to set</button>
         </div>}

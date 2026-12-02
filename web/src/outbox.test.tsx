@@ -97,6 +97,22 @@ afterEach(() => {
 });
 
 describe('the outbox (AC1, AC6)', () => {
+  it('retains unequal keeper-entered counts across an offline reload and resend', async () => {
+    const store = new LocalOutboxStore(), s = server();
+    const counts = [{ set: 1, side: 1, value: 8, unit: 'reps' as const }, { set: 2, side: 1, value: 12, unit: 'reps' as const }];
+    const start = startEvent(SESSION, NOW(), true);
+    const result = { ...RESULT, cards: [{ cardId: 'glute-bridge', itemVersion: 'fixture-version', setsDone: 2, cues: [], actualCounts: counts }] };
+    enqueue(store, start);
+    enqueue(store, finishEvent(result, NOW(), false, start.instanceId));
+    s.state.online = false;
+    await flushOutbox(store, s.fetchImpl);
+    const reloaded = new LocalOutboxStore();
+    expect((reloaded.read().find((event) => event.kind === 'finish') as Extract<OutboxEvent, { kind: 'finish' }>).cards?.[0].actualCounts).toEqual(counts);
+    s.state.online = true;
+    await flushOutbox(reloaded, s.fetchImpl);
+    expect(s.posts.find((post) => post.url === '/api/history/sessions')?.body.cards).toMatchObject([{ actualCounts: counts }]);
+    expect(reloaded.read()).toEqual([]);
+  });
   it('retains the acknowledged occurrence through reload and a delayed held stop', async () => {
     const store = new LocalOutboxStore();
     const s = server();

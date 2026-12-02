@@ -67,7 +67,12 @@ function cleanCard(value: unknown): CardLog | null {
   const c = value as Record<string, unknown> | null;
   if (!c || !str(c.cardId) || !str(c.itemVersion) || !count(c.setsDone) || !Array.isArray(c.cues)) return null;
   if (!c.cues.every(count)) return null;
-  return { cardId: c.cardId, itemVersion: c.itemVersion, setsDone: c.setsDone, cues: [...(c.cues as number[])] };
+  if (c.actualCounts !== undefined && (!Array.isArray(c.actualCounts) || !c.actualCounts.every((v: unknown) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+    const a = v as Record<string, unknown>;
+    return count(a.set) && a.set > 0 && count(a.side) && a.side > 0 && count(a.value) && a.value > 0 && (a.unit === 'reps' || a.unit === 'contacts' || a.unit === 'efforts');
+  }))) return null;
+  return { cardId: c.cardId, itemVersion: c.itemVersion, setsDone: c.setsDone, cues: [...(c.cues as number[])], ...(c.actualCounts !== undefined ? { actualCounts: (c.actualCounts as NonNullable<CardLog['actualCounts']>).map(({ set, side, value, unit }) => ({ set, side, value, unit })) } : {}) };
 }
 
 function cleanCards(value: unknown): CardLog[] | undefined {

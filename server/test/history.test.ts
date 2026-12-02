@@ -107,6 +107,54 @@ const send = (a: FastifyInstance, payload: unknown, account = KAI) =>
 const read = async (a: FastifyInstance, account: string) =>
   (await a.inject({ method: 'GET', url: '/api/history/sessions', headers: as(account) })).json().sessions;
 
+describe('keeper-entered actual counts', () => {
+  it.each([
+    ['memory', () => new MemoryHistoryStore()],
+    ['firestore', () => new FirestoreHistoryStore(new TransactionFirestore())],
+  ] as const)('%s: keeps unequal counts bound to the started versions and idempotent on resend', async (_kind, make) => {
+    const { a, session, store } = await ready(make());
+    const instanceId = 'instance-counts-001';
+    expect((await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI),
+      payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } })).statusCode).toBe(200);
+    const counts = [{ set: 1, side: 1, value: 8, unit: 'reps' }, { set: 2, side: 1, value: 12, unit: 'reps' }];
+    const cards = [
+      { cardId: 'plank', itemVersion: session.cards[0].itemVersion, setsDone: 2, cues: [] },
+      { cardId: 'glute-bridge', itemVersion: session.cards[1].itemVersion, setsDone: 2, cues: [], actualCounts: counts },
+    ];
+    const payload = body(session, { instanceId, cards });
+    expect((await send(a, payload, SAM)).statusCode).toBe(403);
+    expect((await send(a, payload)).statusCode).toBe(200);
+    expect((await send(a, payload)).statusCode).toBe(200);
+    expect(await store.list()).toHaveLength(1);
+    const [view] = await read(a, KAI);
+    expect(view.cards[1]).toMatchObject({ work: '12 reps', counted: true,
+      actualCounts: counts.map((count) => ({ ...count, enteredBy: 'keeper' })) });
+    expect(view.cards[0]).toMatchObject({ counted: false, actualCounts: null });
+    const changedCards = structuredClone(cards);
+    changedCards[1].actualCounts![0].value = 7;
+    const changed = body(session, { instanceId, cards: changedCards });
+    expect((await send(a, changed)).statusCode).toBe(409);
+  });
+
+  it('rejects unbound, malformed, wrong-unit and wrong-version counts', async () => {
+    const { a, session } = await ready();
+    const instanceId = 'instance-invalid-001';
+    expect((await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI),
+      payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } })).statusCode).toBe(200);
+    const valid = { set: 1, side: 1, value: 8, unit: 'reps' };
+    const payload = (count: object, version = session.cards[1].itemVersion, binding: string | undefined = instanceId) =>
+      body(session, { ...(binding ? { instanceId: binding } : {}), cards: [
+        { cardId: 'plank', itemVersion: session.cards[0].itemVersion, setsDone: 2, cues: [] },
+        { cardId: 'glute-bridge', itemVersion: version, setsDone: 1, cues: [], actualCounts: [count] },
+      ] });
+    for (const count of [{ ...valid, value: 0 }, { ...valid, value: 13 }, { ...valid, unit: 'seconds' }, { ...valid, side: 2 }, { ...valid, enteredBy: 'parent' }]) {
+      expect((await send(a, payload(count))).statusCode).toBe(400);
+    }
+    expect((await send(a, payload(valid, 'wrong-version'))).statusCode).toBe(400);
+    expect((await send(a, payload(valid, session.cards[1].itemVersion, ''))).statusCode).toBe(400);
+  });
+});
+
 describe('AC1: a finished or stopped session leaves a record', () => {
   it.each([
     ['done', 'done'],
@@ -446,6 +494,10 @@ describe('parent-confirmed squat evidence', () => {
     await store.deleteAll();
     const completed = structuredClone(squat);
     completed.cards[0].setsDone = 2;
+    completed.cards[0].actualCounts = [
+      { set: 1, side: 1, value: 10, unit: 'reps', enteredBy: 'keeper' },
+      { set: 2, side: 1, value: 10, unit: 'reps', enteredBy: 'keeper' },
+    ];
     await store.add(completed);
     expect(await history.squatEvidenceDetail()).toBe('missing-confirmation');
     await store.deleteAll();
