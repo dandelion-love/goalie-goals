@@ -20,7 +20,7 @@ export interface CountdownProps {
   /** Held from outside (the stop screen is showing): no time passes, and no cue plays, until it is false again. */
   frozen?: boolean;
   compactControls?: boolean;
-  extraControls?: ReactNode;
+  extraControls?: ReactNode | ((remainingMs: number) => ReactNode);
 }
 
 function mmss(ms: number): string {
@@ -122,7 +122,7 @@ export function Countdown({
           tap();
           if (!paused) cue('pause');
           setPaused((p) => !p);
-        }}>{paused ? 'Resume' : 'Pause'}</button>{extraControls}</details> : <button ref={pauseButton} type="button" className="secondary session-control" onClick={() => {
+        }}>{paused ? 'Resume' : 'Pause'}</button>{typeof extraControls === 'function' ? extraControls(remaining) : extraControls}</details> : <button ref={pauseButton} type="button" className="secondary session-control" onClick={() => {
           tap();
           if (!paused) cue('pause');
           setPaused((p) => !p);

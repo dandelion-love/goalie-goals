@@ -65,6 +65,20 @@ const SESSIONS: HistorySession[] = [
 ];
 
 describe('squat evidence', () => {
+  it('distinguishes timer completion, early end, and unrecorded physical side', async () => {
+    const sample: HistorySession = { ...SESSIONS[0], cards: [
+      { ...SESSIONS[0].cards[0], work: '20 s hold each side', timed: true, timerSets: [
+        { set: 1, side: 1, elapsedSeconds: 20, status: 'completed', source: 'timer' },
+        { set: 1, side: 2, elapsedSeconds: 4, status: 'ended-early', source: 'timer' },
+      ] },
+      { ...SESSIONS[0].cards[0], cardId: 'older-hold', timed: true, timerSets: null },
+    ] };
+    render(<SessionHistory fetchImpl={(async () => json({ sessions: [sample] })) as typeof fetch} />);
+    fireEvent.click((await screen.findByText(/Jan 7: Strong middle/)).closest('summary')!);
+    expect(screen.getByText(/side 1 \(left or right not recorded\): timer completed at 20 seconds/)).toBeTruthy();
+    expect(screen.getByText(/side 2 \(left or right not recorded\): timer ended early at 4 seconds/)).toBeTruthy();
+    expect(screen.getByText('Timer evidence unavailable.')).toBeTruthy();
+  });
   it('shows keeper counts separately from the target and marks older counts unavailable', async () => {
     const sample: HistorySession = { ...SESSIONS[0], cards: [
       { ...SESSIONS[0].cards[1], counted: true, actualCounts: [

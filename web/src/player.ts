@@ -49,6 +49,7 @@ export type Action =
   | { type: 'next' }
   | { type: 'rep' }
   | { type: 'set-reps'; reps: number }
+  | { type: 'timed-end'; elapsedSeconds: number; status: 'completed' | 'ended-early' }
   | { type: 'praise'; cue: string }
   | { type: 'stop'; outcome: 'stopped' | 'hurt' }
   | { type: 'resume' }
@@ -145,8 +146,13 @@ export function reduce(steps: Step[], s: PlayerState, action: Action): PlayerSta
         const target = repTarget(step.card);
         return target && p.reps < target ? { ...s, phase: { ...p, reps: p.reps + 1 } } : s;
       }
-      if (action.type !== 'next') return s;
-      const cards = dose.kind !== 'hold' && p.reps > 0
+      if (action.type !== 'next' && action.type !== 'timed-end') return s;
+      if (action.type === 'timed-end' && (dose.kind !== 'hold' || !dose.seconds ||
+        !Number.isInteger(action.elapsedSeconds) || action.elapsedSeconds < 0 ||
+        (action.status === 'completed' ? action.elapsedSeconds !== dose.seconds : action.elapsedSeconds >= dose.seconds))) return s;
+      const cards = action.type === 'timed-end'
+        ? logCard(steps, s, (log) => ({ ...log, timerSets: [...(log.timerSets ?? []), { set: p.set, side: p.side, elapsedSeconds: action.elapsedSeconds, status: action.status }] }))
+        : dose.kind !== 'hold' && p.reps > 0
         ? logCard(steps, s, (log) => ({ ...log, actualCounts: [...(log.actualCounts ?? []), { set: p.set, side: p.side, value: p.reps, unit: dose.kind as 'reps' | 'contacts' | 'efforts' }] }))
         : s.cards;
       if (dose.per_side && p.side === 1) return { ...s, cards, phase: { kind: 'work', set: p.set, side: 2, reps: 0 } };

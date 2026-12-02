@@ -87,6 +87,8 @@ function SessionLine({ session, parent, fetchImpl, onSaved }: { session: History
                 <span>{cardLine(c)}</span>
                 {c.counted && !c.actualCounts?.length && <span className="meta">Actual count unavailable.</span>}
                 {c.actualCounts?.map((count) => <span className="meta" key={`${count.set}:${count.side}`}>Set {count.set}{c.work.includes('each side') ? `, side ${count.side}` : ''}: {count.value} {count.unit} (keeper entered).</span>)}
+                {c.timed && !c.timerSets?.length && <span className="meta">Timer evidence unavailable.</span>}
+                {c.timerSets?.map((timer) => <span className="meta" key={`timer:${timer.set}:${timer.side}`}>Set {timer.set}{c.work.includes('each side') ? `, side ${timer.side} (left or right not recorded)` : ''}: {timer.status === 'completed' ? 'timer completed' : 'timer ended early'} at {timer.elapsedSeconds} seconds. Timer evidence; form was not observed.</span>)}
                 {good && <span className="meta">{good}</span>}
                 {c.cardId === 'squat-to-box' && c.squatSets?.map((s, index) => s &&
                   <span className="meta" key={index}>Set {index + 1}: {s.actualReps} reps, {s.clean ? 'all clean' : 'not all clean'} (parent confirmed).</span>)}

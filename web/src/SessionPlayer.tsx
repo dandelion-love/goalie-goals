@@ -275,6 +275,7 @@ export function SessionPlayer({
             onNext={next}
             onRep={() => dispatch({ type: 'rep' })}
             onConfirmReps={(reps) => { dispatch({ type: 'set-reps', reps }); next(); }}
+            onTimedEnd={(elapsedSeconds, status) => startTransition(() => dispatch({ type: 'timed-end', elapsedSeconds, status }))}
             onPraise={(cue) => dispatch({ type: 'praise', cue })}
           />
         )}
@@ -356,6 +357,7 @@ function CardStep({
   onNext,
   onRep,
   onConfirmReps,
+  onTimedEnd,
   onPraise,
 }: {
   card: Card;
@@ -368,6 +370,7 @@ function CardStep({
   onNext: () => void;
   onRep: () => void;
   onConfirmReps: (reps: number) => void;
+  onTimedEnd: (elapsedSeconds: number, status: 'completed' | 'ended-early') => void;
   onPraise: (cue: string) => void;
 }) {
   const [focus, setFocus] = useState<FocusReviewData | null>(null);
@@ -415,6 +418,7 @@ function CardStep({
     controls = (
       <>
         {setCue}
+        {dose.per_side && <p>Do both sides. Choose either side first.</p>}
         <button type="button" className="primary session-control wide" onClick={onNext}>
           Start set 1
         </button>
@@ -429,12 +433,12 @@ function CardStep({
           key={`${state.step}-${p.set}-${p.side}`}
           seconds={dose.seconds ?? 0}
           label={`Hold, set ${p.set} of ${dose.sets}${sideText}`}
-          onDone={onNext}
+          onDone={() => onTimedEnd(dose.seconds ?? 0, 'completed')}
           needsTaps={needsTaps}
           lastTap={lastTap}
           frozen={frozen || instructionsOpen || resumeAfterInstructions}
           compactControls
-          extraControls={<button type="button" className="secondary session-control" onClick={onNext}>End set</button>}
+          extraControls={(remainingMs) => <button type="button" className="secondary session-control" onClick={() => onTimedEnd(Math.max(0, Math.min((dose.seconds ?? 1) - 1, Math.floor(((dose.seconds ?? 0) * 1000 - remainingMs) / 1000))), 'ended-early')}>End set</button>}
         />
         {resumeAfterInstructions && <button type="button" className="primary session-control" onClick={() => setResumeAfterInstructions(false)}>Resume timer</button>}
       </>

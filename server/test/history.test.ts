@@ -155,6 +155,44 @@ describe('keeper-entered actual counts', () => {
   });
 });
 
+describe('timer evidence', () => {
+  it.each([
+    ['memory', () => new MemoryHistoryStore()],
+    ['firestore', () => new FirestoreHistoryStore(new TransactionFirestore())],
+  ] as const)('%s: keeps completed and early timers distinctly through replay', async (_kind, make) => {
+    const { a, session, store } = await ready(make());
+    const instanceId = 'instance-timer-001';
+    expect((await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI),
+      payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } })).statusCode).toBe(200);
+    const timers = [{ set: 1, side: 1, elapsedSeconds: PLANK.dose.seconds!, status: 'completed' }, { set: 2, side: 1, elapsedSeconds: 0, status: 'ended-early' }];
+    const cards = [
+      { cardId: 'plank', itemVersion: session.cards[0].itemVersion, setsDone: 2, cues: [], timerSets: timers },
+      { cardId: 'glute-bridge', itemVersion: session.cards[1].itemVersion, setsDone: 0, cues: [] },
+    ];
+    const payload = body(session, { instanceId, cards });
+    expect((await send(a, payload, SAM)).statusCode).toBe(403);
+    expect((await send(a, payload)).statusCode).toBe(200);
+    expect((await send(a, payload)).statusCode).toBe(200);
+    expect(await store.list()).toHaveLength(1);
+    const [view] = await read(a, KAI);
+    expect(view.cards[0]).toMatchObject({ timed: true, timerSets: timers.map((timer) => ({ ...timer, source: 'timer' })) });
+  });
+  it('rejects impossible durations, duplicate sides, and unbound evidence', async () => {
+    const { a, session } = await ready();
+    const instanceId = 'instance-timer-invalid';
+    await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI), payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } });
+    const valid = { set: 1, side: 1, elapsedSeconds: 0, status: 'ended-early' };
+    const payload = (timers: object[], bound = true) => body(session, { ...(bound ? { instanceId } : {}), cards: [
+      { cardId: 'plank', itemVersion: session.cards[0].itemVersion, setsDone: 1, cues: [], timerSets: timers },
+      { cardId: 'glute-bridge', itemVersion: session.cards[1].itemVersion, setsDone: 0, cues: [] },
+    ] });
+    for (const timers of [[{ ...valid, elapsedSeconds: -1 }], [{ ...valid, status: 'completed' }], [{ ...valid, elapsedSeconds: PLANK.dose.seconds }], [valid, valid], [{ ...valid, side: 2 }], [{ ...valid, source: 'parent' }]]) {
+      expect((await send(a, payload(timers))).statusCode).toBe(400);
+    }
+    expect((await send(a, payload([valid], false))).statusCode).toBe(400);
+  });
+});
+
 describe('AC1: a finished or stopped session leaves a record', () => {
   it.each([
     ['done', 'done'],

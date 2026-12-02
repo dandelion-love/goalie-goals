@@ -113,6 +113,21 @@ describe('the outbox (AC1, AC6)', () => {
     expect(s.posts.find((post) => post.url === '/api/history/sessions')?.body.cards).toMatchObject([{ actualCounts: counts }]);
     expect(reloaded.read()).toEqual([]);
   });
+  it('keeps timer evidence in a queued finish after reload', async () => {
+    const store = new LocalOutboxStore(), s = server();
+    const timers = [{ set: 1, side: 1, elapsedSeconds: 20, status: 'completed' as const },
+      { set: 2, side: 1, elapsedSeconds: 0, status: 'ended-early' as const }];
+    const start = startEvent(SESSION, NOW(), true);
+    enqueue(store, start);
+    enqueue(store, finishEvent({ ...RESULT, cards: [{ cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 2, cues: [], timerSets: timers }] }, NOW(), false, start.instanceId));
+    s.state.online = false;
+    await flushOutbox(store, s.fetchImpl);
+    const reloaded = new LocalOutboxStore();
+    expect((reloaded.read().find((event) => event.kind === 'finish') as Extract<OutboxEvent, { kind: 'finish' }>).cards?.[0].timerSets).toEqual(timers);
+    s.state.online = true;
+    await flushOutbox(reloaded, s.fetchImpl);
+    expect(s.posts.find((post) => post.url === '/api/history/sessions')?.body.cards).toMatchObject([{ timerSets: timers }]);
+  });
   it('retains the acknowledged occurrence through reload and a delayed held stop', async () => {
     const store = new LocalOutboxStore();
     const s = server();
@@ -253,7 +268,10 @@ describe('a session done offline (AC1, AC3)', () => {
       itemVersion: SESSION.itemVersion,
       outcome: 'done',
       instanceId: s.posts[0].body.instanceId,
-      cards: [{ cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 2, cues: [1] }],
+      cards: [{ cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 2, cues: [1], timerSets: [
+        { set: 1, side: 1, elapsedSeconds: 0, status: 'ended-early' },
+        { set: 2, side: 1, elapsedSeconds: 0, status: 'ended-early' },
+      ] }],
     });
     expect(localStorage.getItem(OUTBOX_KEY)).toBeNull();
   });

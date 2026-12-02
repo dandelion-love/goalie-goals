@@ -18,6 +18,8 @@ export interface HistoryCard {
   squatSets?: ({ actualReps: number; clean: boolean; revision: number } | null)[];
   counted?: boolean;
   actualCounts?: { set: number; side: number; value: number; unit: 'reps' | 'contacts' | 'efforts'; enteredBy: 'keeper' }[] | null;
+  timed?: boolean;
+  timerSets?: { set: number; side: number; elapsedSeconds: number; status: 'completed' | 'ended-early'; source: 'timer' }[] | null;
 }
 
 export interface HistorySession {

@@ -49,10 +49,12 @@ export interface CardRecord {
   /** Parent-confirmed actual work, indexed by completed set; absent on older records. */
   squatSets?: (SquatSet | null)[];
   actualCounts?: StoredActualCount[];
+  timerSets?: StoredTimerSet[];
 }
 
 export interface SquatSet { actualReps: number; clean: boolean; revision?: number }
 export interface StoredActualCount { set: number; side: number; value: number; unit: 'reps' | 'contacts' | 'efforts'; enteredBy: 'keeper' }
+export interface StoredTimerSet { set: number; side: number; elapsedSeconds: number; status: 'completed' | 'ended-early'; source: 'timer' }
 
 export interface HistoryRecord {
   /** The device's id for this record: a resend with the same id is kept once. */
@@ -239,6 +241,9 @@ function readCard(value: unknown): CardRecord | null {
   if (c.actualCounts !== undefined && (!Array.isArray(c.actualCounts) || !c.actualCounts.every((a) =>
     a && typeof a === 'object' && isInt(a.set, 1) && isInt(a.side, 1) && isInt(a.value, 1) &&
     (a.unit === 'reps' || a.unit === 'contacts' || a.unit === 'efforts') && a.enteredBy === 'keeper'))) return null;
+  if (c.timerSets !== undefined && (!Array.isArray(c.timerSets) || !c.timerSets.every((a) =>
+    a && typeof a === 'object' && isInt(a.set, 1) && isInt(a.side, 1) && isInt(a.elapsedSeconds) &&
+    (a.status === 'completed' || a.status === 'ended-early') && a.source === 'timer'))) return null;
   return {
     cardId: c.cardId,
     itemVersion: c.itemVersion,
@@ -248,6 +253,7 @@ function readCard(value: unknown): CardRecord | null {
     dose,
     cueIds: [...(c.cueIds as number[])],
     ...(c.actualCounts !== undefined ? { actualCounts: structuredClone(c.actualCounts as StoredActualCount[]) } : {}),
+    ...(c.timerSets !== undefined ? { timerSets: structuredClone(c.timerSets as StoredTimerSet[]) } : {}),
     ...(squatSets !== undefined ? { squatSets: squatSets as (SquatSet | null)[] } : {}),
   };
 }
@@ -420,7 +426,7 @@ export type RefusalReason =
 export type SubmitResult = { ok: true } | { ok: false; status: number; reason: RefusalReason };
 
 const BODY_FIELDS = new Set(['id', 'date', 'itemId', 'itemVersion', 'outcome', 'cards', 'instanceId']);
-const CARD_FIELDS = new Set(['cardId', 'itemVersion', 'setsDone', 'cues', 'actualCounts']);
+const CARD_FIELDS = new Set(['cardId', 'itemVersion', 'setsDone', 'cues', 'actualCounts', 'timerSets']);
 
 const onlyFields = (o: object, allowed: Set<string>) => Object.keys(o).every((k) => allowed.has(k));
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -454,6 +460,8 @@ export interface HistoryCardView {
   squatSets?: (SquatSet | null)[];
   actualCounts?: StoredActualCount[] | null;
   counted?: boolean;
+  timed?: boolean;
+  timerSets?: StoredTimerSet[] | null;
 }
 
 export interface HistoryView {
@@ -534,6 +542,10 @@ export class HistoryService {
         isObject(a) && onlyFields(a, new Set(['set', 'side', 'value', 'unit'])) && isInt(a.set, 1) &&
         isInt(a.side, 1) && isInt(a.value, 1) && (a.unit === 'reps' || a.unit === 'contacts' || a.unit === 'efforts')))) return refuse(400, 'invalid');
       if (c.actualCounts !== undefined && instanceId === undefined) return refuse(400, 'invalid');
+      if (c.timerSets !== undefined && (!Array.isArray(c.timerSets) || !c.timerSets.every((a) =>
+        isObject(a) && onlyFields(a, new Set(['set', 'side', 'elapsedSeconds', 'status'])) && isInt(a.set, 1) &&
+        isInt(a.side, 1) && isInt(a.elapsedSeconds) && (a.status === 'completed' || a.status === 'ended-early')))) return refuse(400, 'invalid');
+      if (c.timerSets !== undefined && instanceId === undefined) return refuse(400, 'invalid');
     }
     if (instanceId === undefined && (await this.store.list()).some((r) => r.id === id)) return refuse(409, 'duplicate');
     const shape = this.training.sessionCards(itemId, itemVersion);
@@ -543,7 +555,7 @@ export class HistoryService {
     if (cards.length !== shape.cards.length) return refuse(400, 'cards-mismatch');
     const kept: CardRecord[] = [];
     for (const [i, card] of shape.cards.entries()) {
-      const sent = cards[i] as { cardId: string; itemVersion: string; setsDone: number; cues: number[]; actualCounts?: Omit<StoredActualCount, 'enteredBy'>[] };
+      const sent = cards[i] as { cardId: string; itemVersion: string; setsDone: number; cues: number[]; actualCounts?: Omit<StoredActualCount, 'enteredBy'>[]; timerSets?: Omit<StoredTimerSet, 'source'>[] };
       if (sent.cardId !== card.cardId || sent.itemVersion !== card.itemVersion) return refuse(400, 'cards-mismatch');
       if (sent.setsDone > card.dose.sets || sent.cues.length > sent.setsDone) return refuse(400, 'cards-mismatch');
       if (sent.cues.some((n) => n >= card.cues.length)) return refuse(400, 'cards-mismatch');
@@ -559,6 +571,17 @@ export class HistoryService {
           keys.add(key);
         }
       }
+      if (sent.timerSets) {
+        const keys = new Set<string>();
+        for (const timer of sent.timerSets) {
+          const key = `${timer.set}:${timer.side}`;
+          const partialSide = card.dose.per_side && timer.set === sent.setsDone + 1 && timer.side === 1;
+          if (card.dose.kind !== 'hold' || !card.dose.seconds || timer.set > card.dose.sets ||
+              (timer.set > sent.setsDone && !partialSide) || timer.side > (card.dose.per_side ? 2 : 1) ||
+              (timer.status === 'completed' ? timer.elapsedSeconds !== card.dose.seconds : timer.elapsedSeconds >= card.dose.seconds) || keys.has(key)) return refuse(400, 'cards-mismatch');
+          keys.add(key);
+        }
+      }
       kept.push({
         cardId: card.cardId,
         itemVersion: card.itemVersion,
@@ -568,6 +591,7 @@ export class HistoryService {
         dose: recordDose(card.dose),
         cueIds: [...sent.cues],
         ...(counts !== undefined ? { actualCounts: counts.map((count) => ({ ...count, enteredBy: 'keeper' as const })) } : {}),
+        ...(sent.timerSets !== undefined ? { timerSets: sent.timerSets.map((timer) => ({ ...timer, source: 'timer' as const })) } : {}),
       });
     }
     const record: HistoryRecord = { id, date, itemId, itemVersion, title: shape.title, outcome: ending, cards: kept, at: this.clock() };
@@ -620,6 +644,8 @@ export class HistoryService {
         goodCues: good,
         counted: c.dose.kind !== 'hold',
         actualCounts: c.actualCounts ?? null,
+        timed: c.dose.kind === 'hold',
+        timerSets: c.timerSets ?? null,
         ...(c.cardId === 'squat-to-box' ? { itemVersion: c.itemVersion, squatSets: c.squatSets ?? [] } : {}),
       };
     });
