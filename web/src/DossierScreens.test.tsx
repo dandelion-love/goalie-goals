@@ -143,7 +143,7 @@ describe("the player's card intro (AC2)", () => {
     expect(open.getAttribute('aria-expanded')).toBe('true');
     expectDossier(intro);
     // Start keeps its place above the intro.
-    expect(document.querySelector('.player-controls')!.firstElementChild?.textContent).toBe('Start set 1');
+    expect(within(document.querySelector('.player-controls') as HTMLElement).getByRole('button', { name: 'Start set 1' })).toBeTruthy();
     // In the player, held to the in-session limit of 12 words a sentence (quality rubric CT1).
     checkCopy(intro, 12);
     expect(await axeViolations(intro)).toEqual([]);

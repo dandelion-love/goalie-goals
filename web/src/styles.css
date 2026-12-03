@@ -321,7 +321,7 @@ button:active:not(:disabled) {
 .evidence-export form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
 .evidence-export label { display: grid; min-width: 0; max-width: 100%; }
 .evidence-export input { max-width: 100%; }
-.evidence-export pre { max-height: 50dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.evidence-export pre { max-height: var(--evidence-preview-height); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Recent sessions (story 113): one line a session; opening it shows each card. */
 .session-list {
@@ -1432,12 +1432,11 @@ button:active:not(:disabled) {
   gap: var(--space-1);
   min-height: var(--target);
   padding: var(--space-1) var(--space-2);
-  font-size: var(--text-sm);
 }
-.practice-trend-bars { height: 1.5rem; display: flex; align-items: end; gap: var(--space-1); }
+.practice-trend-bars { height: var(--trend-bar-height); display: flex; align-items: end; gap: var(--space-1); }
 .practice-trend-bars > span { width: var(--space-2); border-radius: var(--hairline); background: currentColor; }
 .practice-trend-sources { padding-inline-start: var(--space-4); }
-.practice-trend-sources button { font-size: var(--text-sm); min-height: var(--target); }
+.practice-trend-sources button { min-height: var(--target); }
 .tree-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr)); gap: var(--space-2); }
 .equipment-catalog-detail.MuiCard-root { overflow: visible; }
 .equipment-catalog-hero { max-width: calc(var(--tile-min) * 2); }
@@ -1459,8 +1458,8 @@ button:active:not(:disabled) {
 .trading-card-flippable .trading-card-copy { flex: 0 1 auto; }
 .trading-card-hero .trading-card-flippable { height: auto; }
 .trading-card-hero .trading-card-flippable .trading-card-art { flex: none; aspect-ratio: 3 / 2; }
-.trading-card-hero .trading-card-face-back { min-height: clamp(9rem, 33dvh, 15rem); }
-.trading-card-hero .muscle-map-compact .muscle-map-views svg { height: clamp(5rem, 18dvh, 9rem); }
+.trading-card-hero .trading-card-face-back { min-height: var(--card-back-height); }
+.trading-card-hero .muscle-map-compact .muscle-map-views svg { height: var(--compact-map-height); }
 @media (orientation: landscape) and (max-height: 500px) {
   .trading-card-hero { margin-block: var(--space-2); }
   .exercise-card-notices:has(.squat-guidance-compact):has(.practice-trend-action) {
@@ -1471,7 +1470,6 @@ button:active:not(:disabled) {
   .exercise-card-notices .squat-guidance-compact button {
     min-height: var(--target);
     padding: var(--space-1) var(--space-2);
-    font-size: var(--text-sm);
   }
   .trading-card-hero .trading-card-flippable .trading-card-inner {
     display: grid;
@@ -1484,11 +1482,11 @@ button:active:not(:disabled) {
   .trading-card-hero .trading-card-face-back { grid-column: 1 / -1; }
   .trading-card-hero .trading-card-flippable .trading-card-art {
     grid-row: span 3;
-    height: clamp(5.5rem, 29dvh, 9rem);
+    height: var(--hero-art-height);
     aspect-ratio: auto;
   }
   .trading-card-hero .exercise-card-notices:has(.squat-guidance-compact):has(.practice-trend-action) + .trading-card-art {
-    height: clamp(5.5rem, 27dvh, 9rem);
+    height: var(--hero-notice-art-height);
   }
   .trading-card-hero .trading-card-flippable .trading-card-copy,
   .trading-card-hero .trading-card-flippable .trading-card-footer { padding: var(--space-1); font-size: var(--text-sm); }
@@ -1509,20 +1507,20 @@ button:active:not(:disabled) {
 .trading-card-face-back p { margin: 0; font-size: var(--text-sm); }
 .practice-card.player-main { min-width: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .practice-card .trading-card-flippable { height: auto; }
-.practice-card .trading-card-art { height: min(16dvh, 8rem); max-height: none; aspect-ratio: auto; }
+.practice-card .trading-card-art { height: var(--practice-art-height); max-height: none; aspect-ratio: auto; }
 .practice-card .trading-card-art img { object-fit: contain; }
 .practice-card .player-controls { padding: var(--space-1); border: 0; box-shadow: none; }
 .practice-card-content { padding: var(--space-1); background: var(--surface); }
 .practice-control-group { border: 0; margin: 0; padding: 0; min-width: 0; }
-.practice-instructions-toggle { padding-inline: var(--space-1); font-size: var(--text-md); white-space: nowrap; }
+.practice-instructions-toggle { padding-inline: var(--space-1); white-space: nowrap; }
 .practice-card-content .dose { margin: 0; font-size: var(--text-md); line-height: 1.2; }
 .practice-card .set-cue { font-size: var(--text-lg); line-height: 1.25; }
-.practice-card .timer-time, .practice-card .counter-value { font-size: clamp(2rem, 8vw, 3rem); line-height: 1; }
+.practice-card .timer-time, .practice-card .counter-value { font-size: var(--practice-count-size); line-height: 1; }
 .practice-card .timer-face { display: flex; align-items: center; justify-content: center; gap: var(--space-1); }
 .practice-card .counter { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: var(--space-1); margin: 0; }
 .practice-card .countdown { align-items: center; }
 @media (max-height: 700px) {
-  .practice-card .trading-card-art { height: clamp(4rem, 10dvh, 6rem); }
+  .practice-card .trading-card-art { height: var(--short-practice-art-height); }
   .practice-card .timer-label { font-size: var(--text-md); }
 }
 .card-panes .practice-card { grid-row: 1; }
@@ -1534,31 +1532,36 @@ button:active:not(:disabled) {
 .player-focus .player-bar-actions { display: flex; width: auto; gap: var(--space-6); }
 .player-focus .player-bar-actions .safety-control:last-child { margin-left: 0; }
 .player-focus .player-panes { display: block; }
-.player-focus .practice-card .trading-card-art { flex: none; height: clamp(10rem, 35dvh, 24rem); }
+.player-focus .practice-card .trading-card-art { flex: none; height: var(--focus-art-height); }
 .player-focus .practice-card .trading-card-art { background: var(--surface); }
 .player-focus .practice-card .trading-card-art img { object-fit: contain; }
 .player-focus .practice-card-content .dose, .player-focus .practice-safety { display: none; }
-.player-focus .timer-time { font-size: clamp(2rem, 5dvh, 3rem); line-height: 1; }
+.player-focus .timer-time { font-size: var(--focus-time-size); line-height: 1; }
 .player-focus .countdown { display: flex; flex-direction: row; justify-content: center; align-items: center; gap: var(--space-2); }
 .player-focus .timer-label { font-size: var(--text-md); margin: 0; }
 .player-focus .practice-card .set-cue { margin: var(--space-1) 0; text-align: center; font-size: var(--text-xl); }
 .player-focus .practice-card .player-controls { padding: 0; }
 .player-focus .practice-card .counter-value { font-size: var(--text-xl); }
 .rep-confirm { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.rep-confirm input { width: 5rem; }
-.practice-instructions:not([hidden]) { position: fixed; z-index: 4; inset: 5.5rem 1rem 1rem; overflow: auto; padding: var(--space-3); background: var(--surface); color: var(--text); border: var(--hairline) solid var(--card-line); box-shadow: var(--shadow-2); }
+.rep-confirm input { width: var(--rep-input-width); }
+.practice-instructions:not([hidden]) { position: fixed; z-index: 4; inset: var(--instruction-inset); overflow: auto; padding: var(--space-3); background: var(--surface); color: var(--text); border: var(--hairline) solid var(--card-line); box-shadow: var(--shadow-2); }
 .practice-instructions .drill-figure { margin: var(--space-2) auto; }
-.practice-instructions .drill-figure img { display: block; width: 100%; max-height: 38dvh; object-fit: contain; }
-.practice-pause-figure figcaption { font-size: var(--text-xl); font-weight: 700; text-align: center; }
+.practice-instructions .drill-figure img { display: block; width: 100%; max-height: var(--instruction-figure-height); object-fit: contain; }
+.practice-pause-figure figcaption { font-size: var(--text-xl); font-weight: var(--weight-instruction); text-align: center; }
 @media (min-width: 36rem) and (max-height: 27.5rem) {
+  .app-main:has(.player-focus:not([hidden])) { padding-block-start: var(--space-1); }
+  .player-focus { gap: 0; }
+  .player-focus .player-controls:has(.resume-timer) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); }
+  .player-focus .player-controls:has(.resume-timer) .set-cue { grid-column: 1 / -1; }
+  .practice-instructions .drill-figure img { max-height: var(--short-instruction-figure-height); }
   .practice-pause-figure { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: center; }
-  .practice-instructions .practice-pause-figure img { max-height: 42dvh; }
+  .practice-instructions .practice-pause-figure img { max-height: var(--pause-figure-height); }
 }
-.countdown-options summary { cursor: pointer; min-height: 3.5rem; display: flex; align-items: center; text-decoration: underline; }
+.countdown-options summary { cursor: pointer; min-height: var(--countdown-target); display: flex; align-items: center; text-decoration: underline; }
 @media (orientation: landscape) and (max-height: 700px) {
-  .player-focus .practice-card .trading-card-inner { display: grid; grid-template-columns: minmax(0, 4fr) minmax(14rem, 1fr); align-items: start; }
+  .player-focus .practice-card .trading-card-inner { display: grid; grid-template-columns: minmax(0, 4fr) var(--focus-controls-column); align-items: start; }
   .player-focus .practice-card .trading-card-nameplate { grid-column: 1 / -1; }
-  .player-focus .practice-card .trading-card-art { height: clamp(9rem, 55dvh, 24rem); }
+  .player-focus .practice-card .trading-card-art { height: var(--landscape-focus-art-height); }
   .player-focus .practice-card .trading-card-persistent { min-width: 0; }
 }
 .muscle-map-compact .muscle-map-views svg { height: var(--flip-map-height); min-height: 0; }
