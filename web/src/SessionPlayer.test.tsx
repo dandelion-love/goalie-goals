@@ -83,7 +83,7 @@ it('shows the paused squat pose and keeps the pause cue visible through both set
   const paused = { ...ordinary, id: 'squat-to-box-pause', name: 'Paused box squat', cues: [...ordinary.cues, 'Pause above box'] };
   const { container } = render(<SessionPlayer session={demoSession({ warmUp: [], coolDown: [], cards: [paused] })} layout="medium" wakeLock={fakeWake('active')} onExit={() => {}} />);
 
-  click('See instructions');
+  click('How to');
   const instructions = screen.getByRole('region', { name: 'Paused box squat instructions' });
   expect(within(instructions).getByRole('img', { name: 'Keeper holding the squat just above a box' })).toBeTruthy();
   expect(within(instructions).getByText('Pause above box')).toBeTruthy();
@@ -104,7 +104,7 @@ it('holds the timed set while instructions are open and resumes the same timer',
   click('Start set 1');
   act(() => vi.advanceTimersByTime(17_000));
   expect(screen.getByRole('button', { name: '3 left' })).toBeTruthy();
-  click('See instructions');
+  click('How to');
   act(() => vi.advanceTimersByTime(30_000));
   expect(screen.getByRole('button', { name: '3 left' }).matches(':disabled')).toBe(true);
   expect(screen.getByRole('region', { name: `${PLANK.name} instructions` })).toBeTruthy();
@@ -126,7 +126,7 @@ it('records completed and early timers without counting instruction time', () =>
   click('Skip');
   click('Skip rest');
   act(() => vi.advanceTimersByTime(5_000));
-  click('See instructions');
+  click('How to');
   act(() => vi.advanceTimersByTime(30_000));
   click('Done, return to set');
   click('Resume timer');
@@ -146,7 +146,7 @@ it('keeps the counted reps and set unchanged after reading the steps', () => {
   click('+1');
   click('+1');
   expect(screen.getByText('10')).toBeTruthy();
-  click('See instructions');
+  click('How to');
   expect(screen.getByRole('button', { name: '+1' }).matches(':disabled')).toBe(true);
   click('Done, return to set');
   expect(screen.getByText('10')).toBeTruthy();

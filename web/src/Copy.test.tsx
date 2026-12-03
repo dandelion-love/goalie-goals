@@ -74,7 +74,16 @@ function checkCopy(where: string, limit: number) {
 const IN_SESSION = 12;
 const ELSEWHERE = 20;
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = (name: string | RegExp) => {
+  if (name === 'Set done') {
+    fireEvent.click(screen.getByRole('button', { name: 'Finish set' }));
+    const input = screen.getByLabelText(/Actual .* completed/) as HTMLInputElement;
+    if (!input.value) fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm set' }));
+    return;
+  }
+  fireEvent.click(screen.getByRole('button', { name }));
+};
 
 /** A recent session on the parent's home (story 113), stopped for safety, one cue rated. */
 const HISTORY_STOPPED = {
@@ -409,7 +418,8 @@ describe('screen readers hear what is shown (AC3)', () => {
     click('Start set 1');
     const value = () => document.querySelector('.counter-value')!.textContent;
     expect(value()).toBe('12');
-    expect(screen.getByText('reps left')).toBeTruthy();
+    expect(screen.getByText('reps target')).toBeTruthy();
+    fireEvent.click(screen.getByText('Count during set'));
     click('+1');
     click('+1');
     expect(value()).toBe('10');

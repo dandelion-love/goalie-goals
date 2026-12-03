@@ -444,7 +444,7 @@ function CardStep({
           compactControls
           extraControls={(remainingMs) => <button type="button" className="secondary session-control" onClick={() => onTimedEnd(Math.max(0, Math.min((dose.seconds ?? 1) - 1, Math.floor(((dose.seconds ?? 0) * 1000 - remainingMs) / 1000))), 'ended-early')}>End set</button>}
         />
-        {resumeAfterInstructions && <button type="button" className="primary session-control" onClick={() => setResumeAfterInstructions(false)}>Resume timer</button>}
+        {resumeAfterInstructions && <button type="button" className="primary session-control resume-timer" onClick={() => setResumeAfterInstructions(false)}>Resume timer</button>}
       </>
     );
   } else if (p.kind === 'work') {
@@ -520,7 +520,7 @@ function CardStep({
   return (
     <div className={layout === 'expanded' ? 'player-panes card-panes' : 'player-stack'}>
       <div className="player-main practice-card">
-        <TradingCard kind="Exercise" name={card.name} level={rung?.rung} series={rung?.ladder} artwork={motionFigure ?? collectionArtwork[card.id]} fallbackArtwork={card.figureUrl} artworkAlt={`Current move: ${card.name}`} hideChrome headerAction={<button ref={instructionsButton} type="button" className="secondary session-control practice-instructions-toggle" aria-label={instructionsOpen ? 'Close instructions' : 'See instructions'} aria-expanded={instructionsOpen} aria-controls={instructionsId} onClick={() => { if (!instructionsOpen && p.kind === 'work' && dose.kind === 'hold') setResumeAfterInstructions(true); setInstructionsOpen((open) => !open); }}>{instructionsOpen ? 'Close' : 'How to'}</button>} backFace={focus ? <FocusCardBack name={card.name} focus={focus} /> : undefined} persistentContent={<div className="practice-card-content"><p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
+        <TradingCard kind="Exercise" name={card.name} level={rung?.rung} series={rung?.ladder} artwork={motionFigure ?? collectionArtwork[card.id]} fallbackArtwork={card.figureUrl} artworkAlt={`Current move: ${card.name}`} hideChrome headerAction={<button ref={instructionsButton} type="button" className="secondary session-control practice-instructions-toggle" aria-expanded={instructionsOpen} aria-controls={instructionsId} onClick={() => { if (!instructionsOpen && p.kind === 'work' && dose.kind === 'hold') setResumeAfterInstructions(true); setInstructionsOpen((open) => !open); }}>{instructionsOpen ? 'Close' : 'How to'}</button>} backFace={focus ? <FocusCardBack name={card.name} focus={focus} /> : undefined} persistentContent={<div className="practice-card-content"><p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
           <fieldset className="practice-control-group" disabled={instructionsOpen}><legend className="sr-only">Set controls</legend><div className="player-controls">{controls}</div></fieldset>
           <section className="practice-instructions" id={instructionsId} hidden={!instructionsOpen} aria-label={`${card.name} instructions`}>
             {instructionsOpen && <>

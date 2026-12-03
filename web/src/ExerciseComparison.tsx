@@ -88,7 +88,7 @@ export function ExerciseComparison({ exercise, fetchImpl = fetch }: { exercise: 
 
   const rows = all.filter((row) => row.itemVersion === version);
   return <>
-    <button type="button" className="practice-trend-action"
+    <button type="button" className="secondary practice-trend-action"
       aria-label={change && slot ? `Practice trend, ${slot.toLowerCase()}, ${change}` : 'Practice trend'}
       onClick={() => setOpen(true)}>
       <span>{slot ?? 'Practice trend'}</span>
