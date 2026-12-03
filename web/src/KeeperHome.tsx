@@ -1,6 +1,8 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Layout } from './layout';
 import { ApprovedTraining as ApprovedTrainingPanel, History as HistoryPanel } from './ApprovalScreens';
+import { CardCollection } from './CardCollection';
+import { ProgressionLibrary } from './ProgressionLibrary';
 import { TodayPanel as TodayPanelBody } from './LessonPath';
 import { sound, useWarmCues } from './sound';
 import { ProgressPanel as ProgressPanelBody } from './ProgressPanel';
@@ -38,7 +40,7 @@ import { afterPaint } from './defer';
 import { warmPainReport } from './warmPain';
 import { RoleShell, useDestination } from './RoleShell';
 
-const KEEPER_DESTINATIONS = [{ id: 'today', label: 'Today' }, { id: 'week', label: 'Week' }, { id: 'history', label: 'History' }, { id: 'library', label: 'Training' }] as const;
+const KEEPER_DESTINATIONS = [{ id: 'today', label: 'Today' }, { id: 'week', label: 'Week' }, { id: 'history', label: 'History' }, { id: 'library', label: 'Training' }, { id: 'tree', label: 'Progression' }] as const;
 
 // The keeper's home, in its own chunk (story 101 AC2): the parent's device never loads it.
 
@@ -358,6 +360,7 @@ export function KeeperHome({
     return (
       <SessionPlayer
         session={playing}
+        fetchImpl={fetchImpl}
         layout={layout}
         wakeLock={wakeLock}
         onFinish={finish}
@@ -365,12 +368,12 @@ export function KeeperHome({
         onResume={resumed}
         progress={progress}
         hurtForm={<PainReportForm onSend={send} onMistake={mistake} />}
-        onExit={() => {
+        onExit={(destination) => {
           // A transition (story #98 AC5): the tap paints its response at once, and the home,
           // a large render, follows without holding the tap's frame.
           startTransition(() => {
             returning.current = true;
-            navigate('today');
+            navigate(destination ?? 'today');
             setPlaying(null);
             setProgress(null);
           });
@@ -392,14 +395,14 @@ export function KeeperHome({
     // resumes the context the home made on idle, or, on a quick Start, makes it here: the one tap
     // that may (story 103).
     sound.unlockForStart();
-    if (session.requiresGloves) {
+    if (session.requiresGloves || session.requiresOnlineStart) {
       const event = startEvent(session, now(), true);
       equipmentStart.current = true;
-      setEquipmentMessage('Checking goalkeeper gloves…');
+      setEquipmentMessage(session.requiresOnlineStart ? 'Checking the approved session…' : 'Checking goalkeeper gloves…');
       void (fetchImpl ?? fetch)('/api/training/started', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        body: JSON.stringify({ itemId: session.itemId, itemVersion: session.itemVersion, instanceId: event.instanceId }),
+        body: JSON.stringify({ itemId: session.itemId, itemVersion: session.itemVersion, instanceId: event.instanceId, date: event.date }),
       }).then((response) => {
         if (!response.ok || pauseStore.read()) throw new Error();
         sessionInstance.current = event.instanceId;
@@ -407,7 +410,7 @@ export function KeeperHome({
         setEquipmentMessage('');
         startTransition(() => setPlaying(session));
       }).catch(() => {
-        setEquipmentMessage('Connect to check that goalkeeper gloves are available before starting.');
+        setEquipmentMessage(session.requiresOnlineStart ? 'Connect to check the approved session before starting.' : 'Connect to check that goalkeeper gloves are available before starting.');
         setChanged((n) => n + 1);
       }).finally(() => { equipmentStart.current = false; });
       return;
@@ -512,6 +515,7 @@ export function KeeperHome({
       <div hidden={destination !== 'library'}>
       <Reveal open={sessionsSettled}>
         <div className={layout === 'expanded' ? 'panes' : 'stack'}>
+          {!pause && destination === 'library' && <CardCollection fetchImpl={fetchImpl} refresh={changed + epoch} />}
           {!pause && <ApprovedTraining fetchImpl={fetchImpl} refresh={changed + epoch} onSettled={onTraining} />}
           <Reveal open={trainingSettled}>
             <History fetchImpl={fetchImpl} refresh={recorded + sent + epoch} />
@@ -519,6 +523,7 @@ export function KeeperHome({
         </div>
       </Reveal>
       </div>
+      {destination === 'tree' && <ProgressionLibrary fetchImpl={fetchImpl} refresh={changed + epoch} held={paused} />}
     </RoleShell>
   );
 }

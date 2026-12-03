@@ -31,15 +31,20 @@ describe('goalkeeper gloves', () => {
     });
     const headers = (account: string) => ({ [IDENTITY_HEADER]: signer.sign({ account, audience }) });
     try {
-      expect((await app.inject({ method: 'GET', url: '/api/equipment', headers: headers('sam@example.com') })).json()).toEqual({ gloves: 'unknown' });
+      expect((await app.inject({ method: 'GET', url: '/api/equipment', headers: headers('sam@example.com') })).json()).toEqual({ gloves: 'unknown', acquiredAt: null });
       expect((await app.inject({ method: 'GET', url: '/api/equipment/exercises', headers: headers('kai@example.com') })).statusCode).toBe(403);
+      const collection = await app.inject({ method: 'GET', url: '/api/training/collection', headers: headers('kai@example.com') });
+      expect(collection.statusCode).toBe(200);
+      expect(collection.headers['cache-control']).toBe('no-store');
+      expect(collection.json()).toEqual({ exercises: expect.any(Array) });
+      expect((await app.inject({ method: 'GET', url: '/api/training/collection', headers: headers('outsider@example.com') })).statusCode).toBe(403);
       const catalog = await app.inject({ method: 'GET', url: '/api/equipment/exercises', headers: headers('sam@example.com') });
       expect(catalog.statusCode).toBe(200);
       expect(catalog.headers['cache-control']).toBe('no-store');
       expect(catalog.json().exercises).toEqual(expect.any(Array));
       expect((await app.inject({ method: 'PUT', url: '/api/equipment', headers: headers('kai@example.com'), payload: { gloves: 'available' } })).statusCode).toBe(403);
       expect((await app.inject({ method: 'PUT', url: '/api/equipment', headers: headers('sam@example.com'), payload: { gloves: 'yes' } })).statusCode).toBe(400);
-      expect((await app.inject({ method: 'PUT', url: '/api/equipment', headers: headers('sam@example.com'), payload: { gloves: 'available' } })).json()).toEqual({ gloves: 'available' });
+      expect((await app.inject({ method: 'PUT', url: '/api/equipment', headers: headers('sam@example.com'), payload: { gloves: 'available' } })).json()).toEqual({ gloves: 'available', acquiredAt: expect.any(String) });
     } finally { await app.close(); }
   });
 
@@ -48,12 +53,15 @@ describe('goalkeeper gloves', () => {
     const training = new TrainingService({ approvals, equipment: new MemoryEquipmentStore(), content: loadContent(), plan: new SingleSessionPlan({ ...STARTER_SESSION, cardIds: ['wall-chest-pass'] }) });
     expect(await training.equipmentExercises()).toEqual([]);
     await training.proposeFor(date);
+    expect(await training.collectionExercises()).toEqual([]);
     const list = await training.equipmentExercises();
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: 'wall-chest-pass', needs: { all: expect.arrayContaining(['other:goalkeeper-gloves']) } });
+    expect(list[0].figureUrl).toBeNull();
     const request = (await approvals.pending()).find((r) => r.itemId === 'card-wall-chest-pass')!;
     await approvals.approve(request.id, parent);
-    expect((await training.equipmentExercises()).map((e) => e.id)).toEqual(['wall-chest-pass']);
+    expect(await training.collectionExercises()).toEqual([expect.objectContaining({ id: 'wall-chest-pass', itemVersion: request.itemVersion, dossier: null })]);
+    expect(await training.equipmentExercises()).toEqual([expect.objectContaining({ id: 'wall-chest-pass', figureUrl: expect.stringContaining(encodeURIComponent(request.itemVersion)) })]);
     const changed = loadContent();
     const cards = new Map(changed.cards);
     const original = cards.get('wall-chest-pass')!;
@@ -66,10 +74,18 @@ describe('goalkeeper gloves', () => {
     const first = new FirestoreEquipmentStore(db);
     expect(await first.read()).toBe('unknown');
     await first.write('available');
+    const recorded = (await first.readDetails()).acquiredAt;
+    expect(recorded).toEqual(expect.any(String));
     const restarted = new FirestoreEquipmentStore(db);
     expect(await restarted.read()).toBe('available');
+    await restarted.write('available');
+    expect((await restarted.readDetails()).acquiredAt).toBe(recorded);
     await restarted.write('unavailable');
     expect(await first.read()).toBe('unavailable');
+    db.docs.set('equipment/household', { gloves: 'available' });
+    expect(await restarted.readDetails()).toEqual({ gloves: 'available', acquiredAt: null });
+    await restarted.write('available');
+    expect((await restarted.readDetails()).acquiredAt).toBeNull();
   });
 
   it('requires gloves and both approvals, and checks a previously approved session and late start', async () => {

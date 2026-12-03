@@ -205,12 +205,14 @@ export function PauseInboxItem({
   onChange,
   status: given,
   onReload,
+  allowClear = true,
 }: {
   fetchImpl?: typeof fetch;
   onChange?: () => void;
   /** The pause status when the inbox loads it with the requests; loaded here otherwise. */
   status?: PauseStatus | null;
   onReload?: () => Promise<void>;
+  allowClear?: boolean;
 }) {
   const controlled = given !== undefined;
   const [own, setOwn] = useState<PauseStatus | null>(null);
@@ -277,9 +279,9 @@ export function PauseInboxItem({
       <p className="meta">{SEE_SOMEONE} Clear the pause only when it no longer hurts.</p>
       {failed && <p role="alert">That didn't go through. Training is still paused.</p>}
       <SavingAnnouncer pending={busy} />
-      <button type="button" className="primary" {...savingProps(busy)} onClick={() => void clear()}>
+      {allowClear && <button type="button" className="primary" {...savingProps(busy)} onClick={() => void clear()}>
         {busy ? SAVING : 'Clear the pause'}
-      </button>
+      </button>}
     </article>
   );
 }

@@ -1,3 +1,4 @@
+import { PausedSpringProposal } from './PausedSpringProposal';
 import { memo, startTransition, useCallback, useRef, useState } from 'react';
 import type { Layout } from './layout';
 import { History as HistoryPanel, ParentInbox as InboxPanel } from './ApprovalScreens';
@@ -9,10 +10,12 @@ import { StartFresh } from './StartFresh';
 import { Reveal } from './Loading';
 import { useMoment } from './motion';
 import { EquipmentCatalog } from './EquipmentCatalog';
+import { ProgressionLibrary } from './ProgressionLibrary';
 import { RoleShell, useDestination } from './RoleShell';
 import { Button } from './Interface';
+import { TrainingEvidenceExport } from './TrainingEvidenceExport';
 
-const PARENT_DESTINATIONS = [{ id: 'inbox', label: 'Inbox' }, { id: 'plan', label: 'Plan' }, { id: 'progress', label: 'Progress' }, { id: 'equipment', label: 'Equipment' }, { id: 'settings', label: 'Reset' }] as const;
+const PARENT_DESTINATIONS = [{ id: 'inbox', label: 'Inbox' }, { id: 'plan', label: 'Plan' }, { id: 'progress', label: 'Progress' }, { id: 'equipment', label: 'Equipment' }, { id: 'tree', label: 'Progression' }, { id: 'settings', label: 'Reset' }] as const;
 
 // The parent's home, in its own chunk (story 101 AC2): the keeper's device never loads it.
 
@@ -71,16 +74,19 @@ export function ParentHome({ layout, fetchImpl, epoch = 0 }: { layout: Layout; f
       {/* Recent sessions (story 113): their own panel, apart from the approvals history. */}
       <div hidden={destination !== 'progress'}>
       <Reveal open={sessionsOpen}>
+        <TrainingEvidenceExport key={`${epoch}:${answered}`} fetchImpl={fetchImpl} />
         <SessionHistory parent fetchImpl={fetchImpl} refresh={answered + epoch} onSettled={onSessions} />
       </Reveal>
       </div>
       <div hidden={destination !== 'plan'}>
       <Reveal open={daysOpen}>
         <TrainingDays fetchImpl={fetchImpl} onChange={changed} onSettled={onDays} />
+        <PausedSpringProposal fetchImpl={fetchImpl} refresh={answered + epoch} onSaved={() => { changed(); navigate('inbox'); }} />
         <Button onClick={() => navigate('equipment')}>Equipment</Button>
       </Reveal>
       </div>
       {destination === 'equipment' && <EquipmentCatalog fetchImpl={fetchImpl} onChange={changed} />}
+      {destination === 'tree' && <ProgressionLibrary fetchImpl={fetchImpl} refresh={answered + epoch} parent />}
       <Reveal open={inboxOpen}>
           <div ref={inbox} className="inbox-pane" hidden={destination !== 'inbox'}>
             <ParentInbox layout={layout} fetchImpl={fetchImpl} onChange={inboxChanged} refresh={answered + epoch} onSettled={onInbox} onSummary={onInboxSummary} onGoPlan={() => navigate('plan')} />

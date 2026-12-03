@@ -4,7 +4,8 @@
 // for tests and the demo, in the household's Firestore data in production (story 118).
 
 import { createHash, randomUUID } from 'node:crypto';
-import { asDate, asObject, createOrdered, deleteCollection, seqOf, type FsDb, type FsDocSnap } from './firestoreDb.js';
+import { bumpEvidenceRevision, evidenceRevisionRef, readEvidenceRevision } from './evidenceRevision.js';
+import { asDate, asObject, createOrdered, deleteCollection, prepareOrderedCreate, seqOf, type FsDb, type FsDocSnap, type FsTx } from './firestoreDb.js';
 import type { Notifier } from './notifier.js';
 import { isRole, type Role } from './roles.js';
 
@@ -278,7 +279,7 @@ export const AUDIT_COLLECTION = 'auditEvents';
 
 const REQUEST_STATES: readonly RequestState[] = ['pending', 'approved', 'declined', 'expired'];
 
-function readRequest(id: string, value: unknown): ApprovalRequest | null {
+export function readRequest(id: string, value: unknown): ApprovalRequest | null {
   const r = asObject(value);
   const content = asObject(r?.content);
   if (!r || !content || typeof content.title !== 'string' || typeof content.detail !== 'string') return null;
@@ -315,6 +316,18 @@ function requestData(r: ApprovalRequest): Record<string, unknown> {
     decidedBy: r.decidedBy,
     reason: r.reason,
   };
+}
+
+/** Prepare an explicitly reviewed new approval and its audit event in the caller's transaction.
+ * All reads happen before the returned function writes, as required by Firestore. */
+export async function prepareReviewedApproval(tx: FsTx, db: FsDb, request: ApprovalRequest, event: Omit<AuditEvent, 'id'>, guardToken: string): Promise<(() => void) | null> {
+  if (request.state !== 'approved' || !request.decidedAt || event.action !== 'approved' || event.actorRole !== 'parent' ||
+      event.requestId !== request.id || event.itemId !== request.itemId || event.itemVersion !== request.itemVersion ||
+      event.kind !== request.kind || event.actor !== request.decidedBy || !/^[0-9a-f-]{36}$/.test(guardToken)) throw new Error('Invalid reviewed approval');
+  const writeApproval = await prepareOrderedCreate(tx, db, APPROVALS_COLLECTION, request.id, { ...requestData(request), guardToken });
+  const writeAudit = await prepareOrderedCreate(tx, db, AUDIT_COLLECTION, request.id, auditEventData(event) as unknown as Record<string, unknown>);
+  if (!writeApproval || !writeAudit) return null;
+  return () => { writeApproval(); writeAudit(); };
 }
 
 /** Well-formed requests from a listing, in the order they were made. */
@@ -394,7 +407,10 @@ export class FirestoreApprovalStore implements ApprovalStore {
       const r = data ? readRequest(id, data) : null;
       if (!r || r.state !== from) return null;
       const done = next(r);
+      const revision = evidenceRevisionRef(this.db);
+      await readEvidenceRevision(tx, revision);
       tx.set(ref, { ...requestData(done), seq: seqOf(data) });
+      bumpEvidenceRevision(tx, revision);
       return copy(done);
     });
   }
@@ -416,6 +432,10 @@ const AUDIT_ACTIONS: readonly AuditAction[] = [
 ];
 const AUDIT_KINDS: readonly AuditEvent['kind'][] = [...REQUEST_KINDS, 'pause', 'schedule', 'household'];
 const AUDIT_TEXT = ['actor', 'requestId', 'itemId', 'itemVersion', 'title'] as const;
+
+function auditEventData(event: Omit<AuditEvent, 'id'>): Omit<AuditEvent, 'id'> {
+  return { ...event, at: new Date(event.at) };
+}
 
 function readEvent(id: string, value: unknown): AuditEvent | null {
   const e = asObject(value);
@@ -454,7 +474,7 @@ export class FirestoreAuditLog implements AuditLog {
 
   async append(event: Omit<AuditEvent, 'id'>): Promise<AuditEvent> {
     const id = randomUUID();
-    const data = { ...event, at: new Date(event.at) };
+    const data = auditEventData(event);
     if (!(await createOrdered(this.db, this.collection, id, data))) throw new Error('Audit event id already exists.');
     return Object.freeze({ ...data, id });
   }
@@ -583,6 +603,12 @@ export class ApprovalService {
     return this.decide(id, actor, 'approved', null);
   }
 
+  /** Focus has a separate versioned preview and may only be approved through that path. */
+  async approveReviewedFocus(id: string, actor: { account: string; role: Role }, itemId: string, version: string): Promise<ApprovalRequest> {
+    if (!itemId.startsWith('focus-')) throw new ApprovalError('invalid', 'Not a focus request.');
+    return this.decide(id, actor, 'approved', null, { itemId, version });
+  }
+
   async decline(id: string, actor: { account: string; role: Role }, reason: string | null): Promise<ApprovalRequest> {
     return this.decide(id, actor, 'declined', reason?.trim() || null);
   }
@@ -592,6 +618,7 @@ export class ApprovalService {
     actor: { account: string; role: Role },
     state: 'approved' | 'declined',
     reason: string | null,
+    focus?: { itemId: string; version: string },
   ): Promise<ApprovalRequest> {
     await this.expireDue();
     const request = await this.store.get(id);
@@ -602,6 +629,7 @@ export class ApprovalService {
       throw new ApprovalError('forbidden', 'Only a parent can answer a request.');
     }
     if (!request) throw new ApprovalError('not_found', 'No such request.');
+    if (state === 'approved' && request.itemId.startsWith('focus-') && (!focus || focus.itemId !== request.itemId || focus.version !== request.itemVersion)) throw new ApprovalError('forbidden', 'Review this exact focus first.');
     const done = await this.store.decide(id, { state, decidedAt: this.clock(), decidedBy: actor.account, reason });
     if (!done) throw new ApprovalError('not_pending', `This request is already ${request.state}.`);
     await this.log(done, state, actor.role, actor.account, reason);

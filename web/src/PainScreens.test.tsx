@@ -115,10 +115,14 @@ describe('"Something hurts" is on every session screen (AC1)', () => {
     check('next card ready');
     click('Start set 1');
     check('rep counter');
-    click('Set done');
+    click('Finish set');
+    fireEvent.change(screen.getByLabelText('Actual reps completed'), { target: { value: '1' } });
+    click('Confirm set');
     click('Skip');
     click('Skip rest');
-    click('Set done');
+    click('Finish set');
+    fireEvent.change(screen.getByLabelText('Actual reps completed'), { target: { value: '1' } });
+    click('Confirm set');
     click('Skip');
     check('cool-down');
     expect(seen).toHaveLength(9);

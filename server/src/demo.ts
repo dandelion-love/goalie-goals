@@ -11,6 +11,8 @@
 import { ConfigError } from './config.js';
 import { MemoryApprovalStore, RenewableAuditLog, type ApprovalService } from './approvals.js';
 import { DEMO_PARENT, seedDemoRequests, seedDemoSession } from './demoData.js';
+import { ownerSquatFocus, ownerFocusVersions } from './ownerFocus.js';
+import { FocusReviews } from './focusReviews.js';
 import type { InAppNotifier } from './notifier.js';
 import type { MemoryPainStore } from './pain.js';
 import type { MemoryProgressStore, ProgressService } from './progress.js';
@@ -176,6 +178,9 @@ async function populate(target: DemoTarget, today: string): Promise<void> {
   await seedDemoRequests(target.approvals);
   // The whole pack, its three sessions and their cards, approved as the demo parent.
   await seedDemoSession(target.training, today);
+  // The demo parent reviews the exact owner-approved Bronze focus, using only demo stores.
+  const focus = ownerSquatFocus(target.training.library);
+  if (focus) await new FocusReviews(target.approvals, ownerFocusVersions).approve(focus, DEMO_PARENT);
   if (!(await target.training.today(today)).today) {
     throw new Error("The demo's session for today could not be approved: is a pack card missing from content/?");
   }

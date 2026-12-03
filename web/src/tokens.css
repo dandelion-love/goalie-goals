@@ -32,6 +32,28 @@
 }
 
 :root {
+  /* Responsive dimensions for the player and evidence views. */
+  --evidence-preview-height: 50dvh;
+  --trend-bar-height: 1.5rem;
+  --card-back-height: clamp(9rem, 33dvh, 15rem);
+  --compact-map-height: clamp(5rem, 18dvh, 9rem);
+  --hero-art-height: clamp(5.5rem, 29dvh, 9rem);
+  --hero-notice-art-height: clamp(5.5rem, 27dvh, 9rem);
+  --practice-art-height: min(16dvh, 8rem);
+  --practice-count-size: clamp(2rem, 8vw, 3rem);
+  --short-practice-art-height: clamp(4rem, 10dvh, 6rem);
+  --focus-art-height: clamp(10rem, 35dvh, 24rem);
+  --focus-time-size: clamp(2rem, 5dvh, 3rem);
+  --instruction-inset: 5.5rem 1rem 1rem;
+  --instruction-figure-height: 38dvh;
+  --short-instruction-figure-height: 33dvh;
+  --pause-figure-height: 42dvh;
+  --countdown-target: 3.5rem;
+  --focus-controls-column: minmax(14rem, 1fr);
+  --landscape-focus-art-height: clamp(9rem, 55dvh, 24rem);
+  --rep-input-width: 5rem;
+  --weight-instruction: 700;
+
   color-scheme: light dark;
 
   /* Type: base 18 px, ratio 1.25. */
@@ -119,6 +141,16 @@
   --measure-notice: 520px;
   --nav-rail: 11rem;
   --tile-min: 140px;
+  --collection-card-min: 10rem;
+  --flip-card-height: min(28rem, 54dvh);
+  --flip-map-height: min(8rem, 15dvh);
+  --flip-short-map-height: 10dvh;
+  --rank-ink: #131e2b;
+  --rank-bronze: #e2ab7b;
+  --rank-silver: #d3dbe5;
+  --rank-gold: #f4d16d;
+  --rank-platinum: #aee6dc;
+  --rank-diamond: #c6d8ff;
   --option-min: 150px;
   --path-node: 32px;
   --path-line: 4px;

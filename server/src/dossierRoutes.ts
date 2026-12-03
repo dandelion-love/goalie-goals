@@ -36,6 +36,10 @@ export function registerDossierRoutes(
     await approvals.expireDue();
     const request = await approvals.store.get(req.params.id);
     if (!request || request.state !== 'pending') return reply.code(404).send({ error: 'not found' });
+    if (request.kind === 'plan' && request.itemId.startsWith('session-spring-legs-paused-')) {
+      const date = request.itemId.slice('session-spring-legs-paused-'.length);
+      await training.restorePausedSpring(date, true);
+    }
     if (request.kind === 'dossier') return { itemVersion: request.itemVersion, dossier: await dossiers.forRequest(request), cards: null };
     return { itemVersion: request.itemVersion, dossier: null, cards: training.decisionEvidence(request) };
   });
