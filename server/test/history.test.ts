@@ -14,8 +14,6 @@ import {
   HistoryService,
   MemoryHistoryStore,
   readRecord,
-  type HistoryDb,
-  type HistoryDocRef,
   type HistoryRecord,
   type HistoryStore,
 } from '../src/history.js';
@@ -35,36 +33,6 @@ const BRIDGE = CONTENT.cards.get('glute-bridge')!.card;
 
 const signer = new TestSigner();
 const as = (account: string) => ({ [IDENTITY_HEADER]: signer.sign({ account, audience: AUDIENCE }) });
-
-/** A fake of the Firestore client slice: documents by id, `create` refusing an id that is there. */
-class FakeFirestore implements HistoryDb {
-  readonly docs = new Map<string, Record<string, unknown>>();
-  collection(path: string) {
-    const ref = (id: string): HistoryDocRef => ({
-      create: async (data) => {
-        const key = `${path}/${id}`;
-        if (this.docs.has(key)) throw Object.assign(new Error('already exists'), { code: 6 });
-        // Stored as Firestore would: a Date comes back as a Timestamp-like value.
-        const at = data.at as Date;
-        this.docs.set(key, { ...JSON.parse(JSON.stringify(data)), at: { toDate: () => new Date(at) } });
-      },
-      delete: async () => {
-        this.docs.delete(`${path}/${id}`);
-      },
-    });
-    return {
-      doc: ref,
-      get: async () => ({
-        docs: [...this.docs.entries()]
-          .filter(([k]) => k.startsWith(`${path}/`))
-          .map(([k, v]) => {
-            const id = k.slice(path.length + 1);
-            return { id, ref: ref(id), data: () => v };
-          }),
-      }),
-    };
-  }
-}
 
 let approvals: ApprovalService;
 let training: TrainingService;
@@ -138,6 +106,189 @@ const send = (a: FastifyInstance, payload: unknown, account = KAI) =>
 
 const read = async (a: FastifyInstance, account: string) =>
   (await a.inject({ method: 'GET', url: '/api/history/sessions', headers: as(account) })).json().sessions;
+
+describe('keeper-entered actual counts', () => {
+  it.each([
+    ['memory', () => new MemoryHistoryStore()],
+    ['firestore', () => new FirestoreHistoryStore(new TransactionFirestore())],
+  ] as const)('%s: keeps unequal counts bound to the started versions and idempotent on resend', async (_kind, make) => {
+    const { a, session, store } = await ready(make());
+    const instanceId = 'instance-counts-001';
+    expect((await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI),
+      payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } })).statusCode).toBe(200);
+    const counts = [{ set: 1, side: 1, value: 8, unit: 'reps' }, { set: 2, side: 1, value: 12, unit: 'reps' }];
+    const cards = [
+      { cardId: 'plank', itemVersion: session.cards[0].itemVersion, setsDone: 2, cues: [] },
+      { cardId: 'glute-bridge', itemVersion: session.cards[1].itemVersion, setsDone: 2, cues: [], actualCounts: counts },
+    ];
+    const payload = body(session, { instanceId, cards });
+    expect((await send(a, payload, SAM)).statusCode).toBe(403);
+    expect((await send(a, payload)).statusCode).toBe(200);
+    expect((await send(a, payload)).statusCode).toBe(200);
+    expect(await store.list()).toHaveLength(1);
+    const [view] = await read(a, KAI);
+    expect(view.cards[1]).toMatchObject({ work: '12 reps', counted: true,
+      actualCounts: counts.map((count) => ({ ...count, enteredBy: 'keeper' })) });
+    expect(view.cards[0]).toMatchObject({ counted: false, actualCounts: null });
+    const changedCards = structuredClone(cards);
+    changedCards[1].actualCounts![0].value = 7;
+    const changed = body(session, { instanceId, cards: changedCards });
+    expect((await send(a, changed)).statusCode).toBe(409);
+  });
+
+  it('rejects unbound, malformed, wrong-unit and wrong-version counts', async () => {
+    const { a, session } = await ready();
+    const instanceId = 'instance-invalid-001';
+    expect((await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI),
+      payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } })).statusCode).toBe(200);
+    const valid = { set: 1, side: 1, value: 8, unit: 'reps' };
+    const payload = (count: object, version = session.cards[1].itemVersion, binding: string | undefined = instanceId) =>
+      body(session, { ...(binding ? { instanceId: binding } : {}), cards: [
+        { cardId: 'plank', itemVersion: session.cards[0].itemVersion, setsDone: 2, cues: [] },
+        { cardId: 'glute-bridge', itemVersion: version, setsDone: 1, cues: [], actualCounts: [count] },
+      ] });
+    for (const count of [{ ...valid, value: 0 }, { ...valid, value: 13 }, { ...valid, unit: 'seconds' }, { ...valid, side: 2 }, { ...valid, enteredBy: 'parent' }]) {
+      expect((await send(a, payload(count))).statusCode).toBe(400);
+    }
+    expect((await send(a, payload(valid, 'wrong-version'))).statusCode).toBe(400);
+    expect((await send(a, payload(valid, session.cards[1].itemVersion, ''))).statusCode).toBe(400);
+  });
+});
+
+describe('version-bound session feedback', () => {
+  it.each([
+    ['memory', () => new MemoryHistoryStore()],
+    ['firestore', () => new FirestoreHistoryStore(new TransactionFirestore())],
+  ] as const)('%s: keeps a second-set mark and accepts an identical replay', async (_kind, make) => {
+    const { a, session, store } = await ready(make());
+    const instanceId = 'instance-feedback-two';
+    expect((await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI),
+      payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } })).statusCode).toBe(200);
+    const cards = [body(session).cards[0], { ...body(session).cards[1], setsDone: 2, cues: [1], setFeedback: [{ set: 2, cueId: 1 }] }];
+    const record = body(session, { instanceId, cards });
+    expect((await send(a, record)).statusCode).toBe(200);
+    expect((await send(a, record)).statusCode).toBe(200);
+    expect(await store.list()).toHaveLength(1);
+    for (const account of [KAI, SAM]) {
+      const [view] = await read(a, account);
+      expect(view.cards[0].setFeedback).toBeUndefined();
+      expect(view.cards[1]).toMatchObject({
+        itemVersion: session.cards[1].itemVersion,
+        setFeedback: [{ set: 2, cueId: 1, cueText: BRIDGE.cues[1], source: 'session-feedback' }],
+      });
+    }
+    const moved = [cards[0], { ...cards[1], setFeedback: [{ set: 1, cueId: 1 }] }];
+    expect((await send(a, body(session, { instanceId, cards: moved }))).statusCode).toBe(409);
+  });
+
+  it('rejects unbound feedback, nonexistent sets, changed versions and unverified provenance', async () => {
+    const { a, session } = await ready();
+    const instanceId = 'instance-feedback-invalid';
+    expect((await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI),
+      payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } })).statusCode).toBe(200);
+    const original = body(session).cards;
+    const valid = { set: 1, cueId: 2 };
+    const make = (mark: object, binding: string | undefined = instanceId, itemVersion = original[1].itemVersion) =>
+      body(session, { instanceId: binding, cards: [original[0], { ...original[1], itemVersion, setFeedback: [mark] }] });
+    for (const mark of [{ ...valid, set: 2 }, { ...valid, cueId: 0 }, { ...valid, source: 'parent' }]) {
+      expect((await send(a, make(mark))).statusCode).toBe(400);
+    }
+    expect((await send(a, make(valid, instanceId, 'wrong-version'))).statusCode).toBe(400);
+    expect((await send(a, { ...make(valid), instanceId: undefined })).statusCode).toBe(400);
+  });
+});
+
+describe('parent training evidence export', () => {
+  it('checks role and calendar range and exports all matching sessions with scoped comparison points', async () => {
+    const { a, session } = await ready(new FirestoreHistoryStore(new TransactionFirestore()));
+    const path = '/api/history/evidence';
+    const get = (query: string, account = SAM) => a.inject({ method: 'GET', url: `${path}?${query}`, headers: as(account) });
+    const scope = 'from=2026-01-05&through=2026-01-17';
+    expect((await get(scope, KAI)).statusCode).toBe(403);
+    expect((await get('from=2026-02-30&through=2026-03-05')).statusCode).toBe(400);
+    expect((await get('from=2026-01-06&through=2026-01-05')).statusCode).toBe(400);
+    for (let index = 0; index < 13; index++) {
+      const instanceId = `evidence-example-instance-${index}`;
+      const id = `evidence-example-session-${index}`;
+      const date = `2026-01-${String(5 + index).padStart(2, '0')}`;
+      expect((await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI),
+        payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } })).statusCode).toBe(200);
+      const cards = [body(session).cards[0], { ...body(session).cards[1], setsDone: 2, cues: [1], setFeedback: [{ set: 2, cueId: 1 }],
+        actualCounts: [{ set: 1, side: 1, value: index === 0 ? 8 : 11, unit: 'reps' }] }];
+      expect((await send(a, body(session, { instanceId, id, date, cards }))).statusCode).toBe(200);
+    }
+    const response = await get(scope);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const packet = response.json();
+    expect(packet.schemaVersion).toBe(1);
+    expect(packet.coverage).toEqual({
+      from: '2026-01-05', through: '2026-01-17', sessions: 13,
+      basis: 'synced-session-history', completeness: 'synced-records-only',
+      unsyncedPractice: 'unknown', outOfRangeEvidence: 'excluded',
+    });
+    expect(packet.sessions).toHaveLength(13);
+    expect(packet.sessions[0].exercises[1].setFeedback).toEqual([{ set: 2, cueId: 1, cueText: BRIDGE.cues[1], source: 'session-feedback' }]);
+    expect(packet.definitions.comparison).toContain('one set and side');
+    expect(packet.definitions.cardTrend).toContain('every planned set and side');
+    const key = { cardId: 'glute-bridge', version: session.cards[1].itemVersion, source: 'keeper', unit: 'reps', set: 1, side: 1 };
+    expect(packet.comparisons[0]).toMatchObject({ ...key, state: 'comparable',
+      baseline: { state: 'included', value: 8, sessionRef: 'evidence-example-session-0' },
+      latest: { state: 'included', value: 11, sessionRef: 'evidence-example-session-12' },
+    });
+    const narrow = (await get('from=2026-01-05&through=2026-01-05')).json();
+    expect(narrow.sessions).toHaveLength(1);
+    expect(narrow.comparisons[0].latest).toEqual({ state: 'outside-range' });
+    expect(narrow.coverage).toMatchObject({ sessions: 1, unsyncedPractice: 'unknown', outOfRangeEvidence: 'excluded' });
+    expect(JSON.stringify(narrow)).not.toContain('evidence-example-session-12');
+    expect(JSON.stringify(packet)).not.toContain('@example.com');
+    const reset = await a.inject({ method: 'POST', url: '/api/household/reset', headers: as(SAM),
+      payload: { confirm: 'RESET', date: DATE } });
+    expect(reset.statusCode).toBe(200);
+    const fresh = (await get(scope)).json();
+    expect(fresh.coverage.sessions).toBe(0);
+    expect(fresh.coverage.unsyncedPractice).toBe('unknown');
+    expect(fresh.comparisons).toEqual([]);
+  });
+});
+
+describe('timer evidence', () => {
+  it.each([
+    ['memory', () => new MemoryHistoryStore()],
+    ['firestore', () => new FirestoreHistoryStore(new TransactionFirestore())],
+  ] as const)('%s: keeps completed and early timers distinctly through replay', async (_kind, make) => {
+    const { a, session, store } = await ready(make());
+    const instanceId = 'instance-timer-001';
+    expect((await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI),
+      payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } })).statusCode).toBe(200);
+    const timers = [{ set: 1, side: 1, elapsedSeconds: PLANK.dose.seconds!, status: 'completed' }, { set: 2, side: 1, elapsedSeconds: 0, status: 'ended-early' }];
+    const cards = [
+      { cardId: 'plank', itemVersion: session.cards[0].itemVersion, setsDone: 2, cues: [], timerSets: timers },
+      { cardId: 'glute-bridge', itemVersion: session.cards[1].itemVersion, setsDone: 0, cues: [] },
+    ];
+    const payload = body(session, { instanceId, cards });
+    expect((await send(a, payload, SAM)).statusCode).toBe(403);
+    expect((await send(a, payload)).statusCode).toBe(200);
+    expect((await send(a, payload)).statusCode).toBe(200);
+    expect(await store.list()).toHaveLength(1);
+    const [view] = await read(a, KAI);
+    expect(view.cards[0]).toMatchObject({ timed: true, timerSets: timers.map((timer) => ({ ...timer, source: 'timer' })) });
+  });
+  it('rejects impossible durations, duplicate sides, and unbound evidence', async () => {
+    const { a, session } = await ready();
+    const instanceId = 'instance-timer-invalid';
+    await a.inject({ method: 'POST', url: '/api/training/started', headers: as(KAI), payload: { itemId: session.itemId, itemVersion: session.itemVersion, instanceId } });
+    const valid = { set: 1, side: 1, elapsedSeconds: 0, status: 'ended-early' };
+    const payload = (timers: object[], bound = true) => body(session, { ...(bound ? { instanceId } : {}), cards: [
+      { cardId: 'plank', itemVersion: session.cards[0].itemVersion, setsDone: 1, cues: [], timerSets: timers },
+      { cardId: 'glute-bridge', itemVersion: session.cards[1].itemVersion, setsDone: 0, cues: [] },
+    ] });
+    for (const timers of [[{ ...valid, elapsedSeconds: -1 }], [{ ...valid, status: 'completed' }], [{ ...valid, elapsedSeconds: PLANK.dose.seconds }], [valid, valid], [{ ...valid, side: 2 }], [{ ...valid, source: 'parent' }]]) {
+      expect((await send(a, payload(timers))).statusCode).toBe(400);
+    }
+    expect((await send(a, payload([valid], false))).statusCode).toBe(400);
+  });
+});
 
 describe('AC1: a finished or stopped session leaves a record', () => {
   it.each([
@@ -350,7 +501,7 @@ describe('the store: memory and Firestore behave the same', () => {
 
   it.each([
     ['memory', () => new MemoryHistoryStore()],
-    ['firestore', () => new FirestoreHistoryStore(new FakeFirestore())],
+    ['firestore', () => new FirestoreHistoryStore(new TransactionFirestore())],
   ] as const)('%s: keeps an id once, reads it back, and deletes every record with the household', async (_name, make) => {
     const store = make();
     expect(await store.add(record('rec-aaaaaaa1'))).toBe(true);
@@ -363,9 +514,9 @@ describe('the store: memory and Firestore behave the same', () => {
   });
 
   it('firestore: one document per record in its own collection, holding no cue text', async () => {
-    const db = new FakeFirestore();
+    const db = new TransactionFirestore();
     await new FirestoreHistoryStore(db).add(record('rec-ccccccc3'));
-    expect([...db.docs.keys()]).toEqual([`${HISTORY_COLLECTION}/rec-ccccccc3`]);
+    expect(db.paths()).toEqual(['progressionEvidence/revision', `${HISTORY_COLLECTION}/rec-ccccccc3`]);
     expect(JSON.stringify([...db.docs.values()])).not.toMatch(/Stay|breath/i);
   });
 
@@ -378,11 +529,11 @@ describe('the store: memory and Firestore behave the same', () => {
   });
 
   it('a server built on a Firestore store keeps the record there', async () => {
-    const db = new FakeFirestore();
+    const db = new TransactionFirestore();
     const { a, session } = await ready(new FirestoreHistoryStore(db));
     await started(a, session);
     expect((await send(a, body(session))).statusCode).toBe(200);
-    expect(db.docs.size).toBe(1);
+    expect(db.paths()).toContain(`${HISTORY_COLLECTION}/rec-00000001`);
     expect((await read(a, SAM))[0].id).toBe('rec-00000001');
   });
 });
@@ -394,7 +545,11 @@ describe('the demo reset deletes the household with its history', () => {
     });
     app = dev;
     const asDev = (account: string) => ({ cookie: `dev_as=${account}` });
-    const today = (await dev.inject({ method: 'GET', url: '/api/training/today', headers: asDev(KAI) })).json();
+    let today = (await dev.inject({ method: 'GET', url: '/api/training/today', headers: asDev(KAI) })).json();
+    for (let offset = 1; !today.today && !today.lastApproved && offset <= 7; offset++) {
+      const date = new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+      today = (await dev.inject({ method: 'GET', url: `/api/training/today?date=${date}`, headers: asDev(KAI) })).json();
+    }
     const s = (today.today ?? today.lastApproved) as ClientSession | null;
     expect(s).not.toBeNull();
     await dev.inject({ method: 'POST', url: '/api/training/started', headers: asDev(KAI), payload: { itemId: s!.itemId, itemVersion: s!.itemVersion } });
@@ -474,6 +629,10 @@ describe('parent-confirmed squat evidence', () => {
     await store.deleteAll();
     const completed = structuredClone(squat);
     completed.cards[0].setsDone = 2;
+    completed.cards[0].actualCounts = [
+      { set: 1, side: 1, value: 10, unit: 'reps', enteredBy: 'keeper' },
+      { set: 2, side: 1, value: 10, unit: 'reps', enteredBy: 'keeper' },
+    ];
     await store.add(completed);
     expect(await history.squatEvidenceDetail()).toBe('missing-confirmation');
     await store.deleteAll();
@@ -532,8 +691,16 @@ describe('session occurrence binding', () => {
     const record: HistoryRecord = { id: 'record-000002', date: DATE, itemId: 'session-test', itemVersion: 'session-version', title: 'Example', outcome: 'done', at: new Date(),
       cards: [{ cardId: 'squat-to-box', itemVersion: 'card-version', name: 'Squat to box', setsDone: 1, setsPlanned: 2, dose: { kind: 'reps', reps: 10, perSide: false }, cueIds: [] }] };
     expect(await store.startInstance({ id, itemId: record.itemId, itemVersion: record.itemVersion, cards: [{ cardId: 'squat-to-box', itemVersion: 'card-version' }], recordId: null })).toBe(true);
+    expect(await store.startInstance({ id, itemId: record.itemId, itemVersion: record.itemVersion, cards: [{ cardId: 'squat-to-box', itemVersion: 'card-version' }], recordId: null, plannedDate: DATE, startedAt: '2026-01-05T12:00:00.000Z' })).toBe(true);
+    const dated = { id: 'instance-dated', itemId: record.itemId, itemVersion: record.itemVersion, cards: [{ cardId: 'squat-to-box', itemVersion: 'card-version' }], recordId: null, plannedDate: DATE, startedAt: '2026-01-05T12:00:00.000Z' };
+    expect(await store.startInstance(dated)).toBe(true);
+    expect(await store.startInstance({ ...dated, plannedDate: '2026-01-06' })).toBe(false);
     expect(await store.startInstance({ id, itemId: 'session-other', itemVersion: record.itemVersion, cards: [{ cardId: 'squat-to-box', itemVersion: 'card-version' }], recordId: null })).toBe(false);
     expect(await store.addBound(record, id)).toBe(true);
+    const bound = (await store.list())[0];
+    expect(await store.isBound(bound)).toBe(true);
+    expect(await store.isBound({ ...bound, instanceId: 'instance-missing' })).toBe(false);
+    expect(await store.isBound({ ...bound, itemVersion: 'wrong-session' })).toBe(false);
     expect(await store.confirmSquatSet(record.id, 'wrong-version', 0, { actualReps: 10, clean: true }, null)).toBe(false);
     expect(await store.confirmSquatSet(record.id, 'card-version', 1, { actualReps: 10, clean: true }, null)).toBe(false);
     expect(await store.confirmSquatSet(record.id, 'card-version', 0, { actualReps: 10, clean: true }, null)).toBe(true);
@@ -542,4 +709,18 @@ describe('session occurrence binding', () => {
     expect(await store.confirmSquatSet(record.id, 'card-version', 0, { actualReps: 10, clean: true }, null)).toBe(false);
     expect((await store.list())[0]).toMatchObject({ instanceId: id, cards: [{ squatSets: [{ actualReps: 8, clean: false, revision: 2 }] }] });
   });
+});
+
+it('opens a household source session by id for keeper or parent only', async () => {
+  const { a, session } = await ready();
+  expect((await started(a, session)).statusCode).toBe(200);
+  expect((await send(a, body(session))).statusCode).toBe(200);
+  for (const account of [KAI, SAM]) {
+    const response = await a.inject({ method: 'GET', url: '/api/history/sessions/rec-00000001', headers: as(account) });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().session.id).toBe('rec-00000001');
+    expect(response.headers['cache-control']).toBe('no-store');
+  }
+  expect((await a.inject({ method: 'GET', url: '/api/history/sessions/rec-00000001', headers: as(STRANGER) })).statusCode).toBe(403);
+  expect((await a.inject({ method: 'GET', url: '/api/history/sessions/not-found-001', headers: as(KAI) })).statusCode).toBe(404);
 });

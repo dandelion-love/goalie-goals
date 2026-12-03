@@ -102,7 +102,7 @@ async function session(a: FastifyInstance, date: string): Promise<ClientSession>
 async function fill(a: FastifyInstance): Promise<ClientSession> {
   await approveAll(a);
   const mon = await session(a, MON);
-  expect((await post(a, '/api/training/started', { itemId: mon.itemId, itemVersion: mon.itemVersion })).statusCode).toBe(200);
+  expect((await post(a, '/api/training/started', { itemId: mon.itemId, itemVersion: mon.itemVersion, instanceId: 'instance-reset-0001' })).statusCode).toBe(200);
   const finish = { id: 'fin-reset-0001', date: MON, itemId: mon.itemId, itemVersion: mon.itemVersion, outcome: 'done', warmUpLogged: true, praised: [0, 1] };
   expect((await post(a, '/api/progress/sessions', finish)).statusCode).toBe(200);
   const cards = mon.cards.map((c) => ({ cardId: c.id, itemVersion: c.itemVersion, setsDone: 1, cues: [] }));
@@ -232,8 +232,9 @@ describe('AC2 and AC5: the training data goes; roles and the training days stay;
     expect((await reset(a)).statusCode).toBe(200);
     const collections = new Set(db.paths().map((p) => p.split('/')[0]));
     expect([...collections].sort()).toEqual(
-      [APPROVALS_COLLECTION, AUDIT_COLLECTION, COUNTERS_COLLECTION, GENERATION_COLLECTION, SCHEDULE_COLLECTION].sort(),
+      [APPROVALS_COLLECTION, AUDIT_COLLECTION, COUNTERS_COLLECTION, GENERATION_COLLECTION, SCHEDULE_COLLECTION, 'progressionEvidence'].sort(),
     );
+    expect(Object.keys(db.docs.get('progressionEvidence/revision') ?? {})).toEqual(['value']);
     expect(db.paths().filter((p) => oldRequests.includes(p))).toEqual([]);
     expect(db.paths().some((p) => p.startsWith(`${PROGRESS_COLLECTION}/`))).toBe(false);
     expect(logLines.join('\n')).not.toContain(NOTE);

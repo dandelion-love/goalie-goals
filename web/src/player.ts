@@ -48,6 +48,8 @@ export interface PlayerState {
 export type Action =
   | { type: 'next' }
   | { type: 'rep' }
+  | { type: 'set-reps'; reps: number }
+  | { type: 'timed-end'; elapsedSeconds: number; status: 'completed' | 'ended-early' }
   | { type: 'praise'; cue: string }
   | { type: 'stop'; outcome: 'stopped' | 'hurt' }
   | { type: 'resume' }
@@ -92,6 +94,10 @@ export function praiseFor(cue: string): string {
  */
 export function cueForSet(card: Card, set: number): string | null {
   if (!card.cues.length) return null;
+  if (card.id === 'squat-to-box-pause') {
+    const pauseCue = card.cues.find((cue) => cue === 'Pause above box');
+    if (pauseCue) return pauseCue;
+  }
   return card.cues[(Math.max(1, set) - 1) % card.cues.length];
 }
 
@@ -136,33 +142,47 @@ export function reduce(steps: Step[], s: PlayerState, action: Action): PlayerSta
     case 'ready':
       return action.type === 'next' ? { ...s, phase: { kind: 'work', set: 1, side: 1, reps: 0 }, feedback: null } : s;
     case 'work':
+      if (action.type === 'set-reps') {
+        const target = repTarget(step.card);
+        return target && Number.isInteger(action.reps) && action.reps >= 0 && action.reps <= target ? { ...s, phase: { ...p, reps: action.reps } } : s;
+      }
       if (action.type === 'rep') {
         const target = repTarget(step.card);
         return target && p.reps < target ? { ...s, phase: { ...p, reps: p.reps + 1 } } : s;
       }
-      if (action.type !== 'next') return s;
-      if (dose.per_side && p.side === 1) return { ...s, phase: { kind: 'work', set: p.set, side: 2, reps: 0 } };
+      if (action.type !== 'next' && action.type !== 'timed-end') return s;
+      if (action.type === 'timed-end' && (dose.kind !== 'hold' || !dose.seconds ||
+        !Number.isInteger(action.elapsedSeconds) || action.elapsedSeconds < 0 ||
+        (action.status === 'completed' ? action.elapsedSeconds !== dose.seconds : action.elapsedSeconds >= dose.seconds))) return s;
+      const cards = action.type === 'timed-end'
+        ? logCard(steps, s, (log) => ({ ...log, timerSets: [...(log.timerSets ?? []), { set: p.set, side: p.side, elapsedSeconds: action.elapsedSeconds, status: action.status }] }))
+        : dose.kind !== 'hold' && p.reps > 0
+        ? logCard(steps, s, (log) => ({ ...log, actualCounts: [...(log.actualCounts ?? []), { set: p.set, side: p.side, value: p.reps, unit: dose.kind as 'reps' | 'contacts' | 'efforts' }] }))
+        : s.cards;
+      if (dose.per_side && p.side === 1) return { ...s, cards, phase: { kind: 'work', set: p.set, side: 2, reps: 0 } };
       return {
         ...s,
         phase: { kind: 'feedback', set: p.set },
         setsDone: s.setsDone + 1,
-        cards: logCard(steps, s, (log) => ({ ...log, setsDone: log.setsDone + 1 })),
+        cards: logCard(steps, { ...s, cards }, (log) => ({ ...log, setsDone: log.setsDone + 1 })),
         feedback: null,
       };
     case 'feedback': {
       if (action.type === 'rep') return s;
-      // The rating is kept as the cue's position in the card's list, never its text (story 113).
+      // Keep the approved cue position with its set. A skipped set has no positive mark.
       const cueId = action.type === 'praise' ? step.card.cues.indexOf(action.cue) : -1;
+      const cards = logCard(steps, s, (log) => cueId < 0
+        ? { ...log, setFeedback: log.setFeedback ?? [] }
+        : { ...log, cues: [...log.cues, cueId], setFeedback: [...(log.setFeedback ?? []), { set: p.set, cueId }] });
       const praised =
         action.type === 'praise'
           ? {
               praised: [...s.praised, action.cue],
               feedback: praiseFor(action.cue),
-              cards: cueId < 0 ? s.cards : logCard(steps, s, (log) => ({ ...log, cues: [...log.cues, cueId] })),
             }
           : { feedback: null };
-      if (p.set < dose.sets) return { ...s, ...praised, phase: { kind: 'rest', set: p.set } };
-      const moved = nextStep(steps, s);
+      if (p.set < dose.sets) return { ...s, ...praised, cards, phase: { kind: 'rest', set: p.set } };
+      const moved = nextStep(steps, { ...s, cards });
       return { ...moved, ...praised, outcome: moved.outcome, feedback: praised.feedback };
     }
     case 'rest':

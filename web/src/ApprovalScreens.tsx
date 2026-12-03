@@ -13,6 +13,7 @@ import {
 } from './approvals';
 import { fetchPauseStatus, type PauseStatus } from './pain';
 import { PauseInboxItem } from './PainScreens';
+import { ParentReturnInbox } from './ParentReturnInbox';
 import { LoadSpace, useSettled } from './Loading';
 import { SAVING, SavingAnnouncer, savingProps, useOneAtATime } from './Saving';
 import { shortDate } from './dates';
@@ -228,7 +229,11 @@ export function ParentInbox({
         )}
       </h2>
       {state.kind === 'ready' && (
-        <PauseInboxItem fetchImpl={fetchImpl} onChange={onChange} status={state.data.pause} onReload={load} />
+        <ParentReturnInbox fetchImpl={fetchImpl} paused={state.data.pause?.paused === true} openReportIds={state.data.pause?.reports.map((report) => report.id) ?? []} refresh={refresh}
+          onChanged={() => { void load(); onChange?.(); }}
+          pauseItem={(allowClear) => <PauseInboxItem fetchImpl={fetchImpl} onChange={onChange}
+            status={state.data.pause} onReload={load} allowClear={allowClear} />}
+        />
       )}
       {/* Undo's "Saving…" is read by the toast's own polite region, so it is said once. */}
       <SavingAnnouncer pending={busy !== null && busy.verb !== 'undo'} />

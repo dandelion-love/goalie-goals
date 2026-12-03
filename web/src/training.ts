@@ -58,6 +58,7 @@ export interface Session {
   cards: Card[];
   coolDown: Move[];
   requiresGloves?: boolean;
+  requiresOnlineStart?: boolean;
 }
 
 export interface Today {
@@ -68,6 +69,8 @@ export interface Today {
   waiting: number;
   /** Training is paused after a pain report: nothing to train until the parent clears it. */
   paused: boolean;
+  /** A cleared report still needs a verified return plan. */
+  returnPending?: boolean;
 }
 
 /** The device's local date, YYYY-MM-DD: "today" is the keeper's day, not the server's. */
@@ -101,13 +104,14 @@ export async function fetchToday(fetchImpl: typeof fetch = fetch, now: Date = ne
   return {
     date: String(body.date ?? ''),
     planned: body.planned,
-    today: body.paused !== true && isSession(body.today) ? body.today : null,
+    today: body.paused !== true && body.returnPending !== true && isSession(body.today) ? body.today : null,
     // Only offered when today's is not approved, as the parent-approval Decision orders it.
     // Neither is offered while training is paused.
     lastApproved:
-      body.paused !== true && !isSession(body.today) && isSession(body.lastApproved) ? body.lastApproved : null,
+      body.paused !== true && body.returnPending !== true && !isSession(body.today) && isSession(body.lastApproved) ? body.lastApproved : null,
     waiting: typeof body.waiting === 'number' ? body.waiting : 0,
     paused: body.paused === true,
+    returnPending: body.returnPending === true,
   };
 }
 
@@ -136,6 +140,14 @@ export interface CardLog {
   cardId: string;
   itemVersion: string;
   setsDone: number;
-  /** One cue id for each set the parent rated good. */
+  /** Positive cue ids retained for older history readers. */
   cues: number[];
+  setFeedback?: SetFeedback[];
+  /** Counts confirmed by the keeper; not a parent form or safety assessment. */
+  actualCounts?: ActualCount[];
+  timerSets?: TimerSet[];
 }
+
+export type ActualCount = { set: number; side: number; value: number; unit: 'reps' | 'contacts' | 'efforts' };
+export type TimerSet = { set: number; side: number; elapsedSeconds: number; status: 'completed' | 'ended-early' };
+export type SetFeedback = { set: number; cueId: number };

@@ -79,6 +79,7 @@ export class LocalOfflineStore implements OfflineStore {
       lastApproved: today.lastApproved,
       waiting: today.waiting,
       paused: today.paused,
+      returnPending: today.returnPending === true,
     };
     this.today = kept;
     try {

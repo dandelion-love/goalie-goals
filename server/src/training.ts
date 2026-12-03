@@ -14,8 +14,8 @@ import type { ApprovalRequest, ApprovalService, ItemContent } from './approvals.
 import type { Role } from './roles.js';
 import { itemVersion } from './approvals.js';
 import { asObject, type FsDb } from './firestoreDb.js';
-import { cardSeconds, doseText, type CardSource, type ContentLibrary, type Dose, type ExerciseCard } from './content.js';
-import { DossierService, type ClientDossier } from './dossiers.js';
+import { cardSeconds, doseText, type CardSource, type ContentLibrary, type DossierSource, type Dose, type ExerciseCard } from './content.js';
+import { DossierService, dossierSnapshot, type ClientDossier } from './dossiers.js';
 import { MemoryEquipmentStore, type EquipmentStore } from './equipment.js';
 
 /** A timed, low-risk move in a warm-up or cool-down (no equipment, no jumping). */
@@ -108,6 +108,7 @@ export interface ClientSession {
   coolDown: Move[];
   /** Must be confirmed online at the start because equipment can change on another device. */
   requiresGloves?: boolean;
+  requiresOnlineStart?: boolean;
 }
 
 export interface TodayResponse {
@@ -123,7 +124,7 @@ export interface TodayResponse {
 }
 
 /** A card version as proposed: kept so an older approved version can still be shown. */
-interface CardSnapshot {
+export interface CardSnapshot {
   source: CardSource;
   itemId: string;
   itemVersion: string;
@@ -164,7 +165,7 @@ export function withinWordLimit(text: string, limit = DETAIL_SENTENCE_WORDS): bo
  * What the parent reads about a card: why it helps, when that is short enough, and its dose,
  * in plain words. The card's hash binds the version without being shown.
  */
-function cardSnapshot(source: CardSource): CardSnapshot {
+export function cardSnapshot(source: CardSource): CardSnapshot {
   const { card } = source;
   const dose = `Dose: ${doseText(card.dose)}.`;
   const content: ItemContent = {
@@ -320,6 +321,8 @@ export class TrainingService {
   private content: ContentLibrary;
   readonly plan: TrainingPlan;
   private readonly snapshots: MemorySnapshotStore;
+  private readonly archivedGates = new Map<string, () => Promise<boolean>>();
+  private readonly archivedDecisionDossiers = new Map<string, ClientDossier>();
   private readonly startedStore: StartedStore | undefined;
   readonly equipment: EquipmentStore;
   /** Exercise dossiers (story 115), approved like the cards they explain. */
@@ -360,6 +363,22 @@ export class TrainingService {
     return this.content;
   }
 
+  /** The archive may pair a dossier with this card for parent decision context. */
+  registerArchivedCard(source: CardSource, available: () => Promise<boolean>, pairedDossier?: DossierSource): void {
+    const snap = cardSnapshot(source);
+    this.snapshots.cards.set(snap.itemVersion, snap);
+    this.archivedGates.set(snap.itemVersion, available);
+    if (pairedDossier?.dossier.id === source.card.id) {
+      this.archivedDecisionDossiers.set(snap.itemVersion, dossierSnapshot(pairedDossier, source.card.name).client);
+    }
+  }
+
+  private async mayShowCard(version: string): Promise<boolean> {
+    const gate = this.archivedGates.get(version);
+    if (!gate) return true;
+    try { return await gate(); } catch { return false; }
+  }
+
   /** Parent-only context from the exact request snapshots; dossiers are separately versioned. */
   decisionEvidence(request: ApprovalRequest) {
     let cards: CardSnapshot[] | null = null;
@@ -376,7 +395,8 @@ export class TrainingService {
       // A current dossier is independently versioned. Do not attach it to an older card
       // snapshot when the current card no longer matches that request.
       const current = this.content.cards.get(card.id);
-      const dossier = current?.contentHash === snap.source.contentHash ? this.dossiers.currentForCard(card.id) : null;
+      const archivedDossier = this.archivedDecisionDossiers.get(snap.itemVersion);
+      const dossier = archivedDossier ?? (current?.contentHash === snap.source.contentHash ? this.dossiers.currentForCard(card.id) : null);
       return {
         name: card.name,
         itemVersion: snap.itemVersion,
@@ -385,6 +405,7 @@ export class TrainingService {
         setup: Object.values(card.setup),
         needs: card.needs ?? null,
         dossier,
+        ...(archivedDossier ? { dossierMatchesCard: true } : {}),
       };
     });
   }
@@ -395,13 +416,17 @@ export class TrainingService {
     const pending = await this.approvals.pending();
     const dossiers = await this.dossiers.approvedForEquipment();
     const visible = new Set([...approved, ...pending].filter((item) => item.kind === 'exercise').map((item) => versionKey(item.itemId, item.itemVersion)));
-    return [...this.content.cards.values()].flatMap((source) => {
+    const approvedVersions = new Set(approved.filter((item) => item.kind === 'exercise').map((item) => versionKey(item.itemId, item.itemVersion)));
+    const results = await Promise.all([...this.content.cards.values()].map(async (source) => {
       const snapshot = cardSnapshot(source);
-      if (!visible.has(versionKey(snapshot.itemId, snapshot.itemVersion))) return [];
+      if (!visible.has(versionKey(snapshot.itemId, snapshot.itemVersion))) return null;
       const card = source.card;
-      return [{ id: card.id, name: card.name, why: card.why, setup: Object.values(card.setup),
-        cautions: card.stop_if, needs: card.needs ?? null, dossier: dossiers.get(card.id) ?? null }];
-    });
+      const figureUrl = approvedVersions.has(versionKey(snapshot.itemId, snapshot.itemVersion)) && await this.mayShowCard(snapshot.itemVersion)
+        ? this.cardToClient(snapshot).figureUrl : null;
+      return { id: card.id, name: card.name, why: card.why, setup: Object.values(card.setup),
+        cautions: card.stop_if, needs: card.needs ?? null, dossier: dossiers.get(card.id) ?? null, figureUrl };
+    }));
+    return results.filter((item) => item !== null);
   }
 
   /** Swap in new content (an edit on disk, or a test); approvals of old versions stay with them. */
@@ -448,6 +473,83 @@ export class TrainingService {
     return snap;
   }
 
+  /** Date-specific proposal using the already registered, reviewed paused squat snapshot. */
+  async pausedSpringProposal(date: string, cardVersion: string, historical = false) {
+    const original = historical ? this.plan.sessions?.().find((template) => template.id === 'spring-legs') ?? null : this.plan.sessionFor(date);
+    const selected = this.snapshots.cards.get(cardVersion);
+    if (!original || original.id !== 'spring-legs' || !original.cardIds.includes('squat-to-box') ||
+        !selected || selected.source.card.id !== 'squat-to-box-pause') return null;
+    if (!historical && (!(await this.mayShowCard(cardVersion)) || !(await this.approvals.isApproved(selected.itemId, selected.itemVersion)))) return null;
+    const current = this.currentSession(original);
+    if (!current || (!historical && !(await this.playable(current)))) return null;
+    const template: SessionTemplate = { ...original, id: `spring-legs-paused-${date}`, cardIds: original.cardIds.map((id) => id === 'squat-to-box' ? 'squat-to-box-pause' : id) };
+    const cards = current.cards.map((card) => card.source.card.id === 'squat-to-box' ? selected : card);
+    const minutes = sessionMinutes(template, cards);
+    if (minutes > 15) return null;
+    const content: ItemContent = {
+      title: `Session: ${template.title} (${date})`,
+      detail: [`About ${minutes} minutes.`, `Warm-up: ${movesText(template.warmUp)}.`, ...cards.map((card) => `${card.source.card.name}: ${doseText(card.source.card.dose)}.`), `Cool-down: ${movesText(template.coolDown)}.`].join(' '),
+      binding: JSON.stringify({ date, warmUp: template.warmUp, coolDown: template.coolDown, cards: cards.map((card) => card.itemVersion) }),
+    };
+    const snapshot: SessionSnapshot = { template, itemId: sessionItemId(template.id), itemVersion: itemVersion(content), content, cards };
+    this.snapshots.sessions.set(snapshot.itemVersion, snapshot);
+    return snapshot;
+  }
+
+  async pausedSpringOptions(start: string) {
+    const version = [...this.snapshots.cards.values()].find((card) => card.source.card.id === 'squat-to-box-pause')?.itemVersion;
+    if (!version) return [];
+    const first = Date.parse(`${start}T00:00:00Z`);
+    const options = [];
+    for (let day = 0; day < 28; day++) {
+      const date = new Date(first + day * 86400000).toISOString().slice(0, 10);
+      if (this.plan.sessionFor(date)?.id !== 'spring-legs') continue;
+      const preview = await this.previewPausedSpring(date, version);
+      if (preview) options.push({ date, cardVersion: version, ...preview });
+    }
+    return options;
+  }
+
+  async previewPausedSpring(date: string, cardVersion: string) {
+    const snapshot = await this.pausedSpringProposal(date, cardVersion);
+    return snapshot ? { itemId: snapshot.itemId, itemVersion: snapshot.itemVersion, content: snapshot.content, cards: snapshot.cards.map((card) => ({ id: card.source.card.id, name: card.source.card.name, itemVersion: card.itemVersion, dose: card.source.card.dose, doseText: doseText(card.source.card.dose) })) } : null;
+  }
+
+  async proposePausedSpring(date: string, cardVersion: string, expectedSessionVersion: string) {
+    const snapshot = await this.pausedSpringProposal(date, cardVersion);
+    return snapshot && snapshot.itemVersion === expectedSessionVersion ? this.approvals.propose({ kind: 'plan', itemId: snapshot.itemId, content: snapshot.content }) : null;
+  }
+
+  /** Restore a date-bound proposal snapshot after a process restart. */
+  async restorePausedSpring(date: string, historical = false) {
+    const version = [...this.snapshots.cards.values()].find((card) => card.source.card.id === 'squat-to-box-pause')?.itemVersion;
+    return version ? this.pausedSpringProposal(date, version, historical) : null;
+  }
+
+  /** Resolve the exact version of a return template; merely resolving never approves it. */
+  async returnSession(template: SessionTemplate): Promise<ClientSession | null> {
+    const snap = this.currentSession(template);
+    return snap && await this.playable(snap) ? this.sessionToClient(snap) : null;
+  }
+
+  /** Exact approval documents to recheck in the session-start transaction. */
+  async approvalRefs(itemId: string, version: string): Promise<{ id: string; itemId: string; itemVersion: string }[] | null> {
+    const snap = this.snapshots.sessions.get(version);
+    if (!snap || snap.itemId !== itemId) return null;
+    const items = [snap, ...snap.cards];
+    const approvals = await Promise.all(items.map((item) => this.approvals.store.approvedVersion(item.itemId, item.itemVersion)));
+    if (approvals.some((approval) => !approval)) return null;
+    return approvals.map((approval) => ({ id: approval!.id, itemId: approval!.itemId, itemVersion: approval!.itemVersion }));
+  }
+
+  /** Queue a specific return template through the existing parent approval mechanism. */
+  async proposeReturn(template: SessionTemplate): Promise<ApprovalRequest | null> {
+    const snap = this.currentSession(template);
+    if (!snap) return null;
+    for (const card of snap.cards) await this.approvals.propose({ kind: 'exercise', itemId: card.itemId, content: card.content });
+    return this.approvals.propose({ kind: 'plan', itemId: snap.itemId, content: snap.content });
+  }
+
   /**
    * Ask the parent for every card and session the plan uses, unless that exact version is
    * already approved or waiting: the whole pack when the plan has one, else today's session.
@@ -477,6 +579,7 @@ export class TrainingService {
     if (!(await this.approvals.isApproved(session.itemId, session.itemVersion))) return false;
     for (const c of session.cards) {
       if (!(await this.approvals.isApproved(c.itemId, c.itemVersion))) return false;
+      if (!(await this.mayShowCard(c.itemVersion))) return false;
     }
     return true;
   }
@@ -492,6 +595,10 @@ export class TrainingService {
     const template = this.plan.sessionFor(date);
     if (!template) return { date, planned: false, today: null, lastApproved: null, waiting };
 
+    if (template.id === 'spring-legs') {
+      const variant = await this.restorePausedSpring(date);
+      if (variant && await this.playable(variant)) return { date, planned: true, today: { ...(await this.sessionToClient(variant)), requiresOnlineStart: true }, lastApproved: null, waiting };
+    }
     const current = this.currentSession(template);
     if (current && (await this.playable(current))) {
       return { date, planned: true, today: await this.sessionToClient(current), lastApproved: null, waiting };
@@ -559,6 +666,7 @@ export class TrainingService {
     const snap = this.snapshots.sessions.get(version);
     if (!snap || snap.itemId !== itemId || !DATE_RE.test(date)) return false;
     if (!(await this.equipmentMet(snap))) return false;
+    for (const card of snap.cards) if (!(await this.mayShowCard(card.itemVersion))) return false;
     const undone: ApprovalRequest[] = [];
     for (const item of [snap, ...snap.cards]) {
       if (await this.approvals.isApproved(item.itemId, item.itemVersion)) continue;
@@ -608,6 +716,12 @@ export class TrainingService {
     return snap ? [...snap.source.card.cues] : null;
   }
 
+  /** Classify only a known exact card snapshot; unknown versions cannot prove safety. */
+  cardIsStrength(cardId: string, version: string): boolean | null {
+    const snap = this.snapshots.cards.get(version);
+    return snap?.source.card.id === cardId ? snap.source.card.category === 'strength' : null;
+  }
+
   /** Dev-only demo reset (src/demo.ts): forget which sessions were started. */
   clearStarted(): void {
     this.snapshots.started.clear();
@@ -619,9 +733,26 @@ export class TrainingService {
     const cards: ClientCard[] = [];
     for (const i of items) {
       const snap = this.snapshots.cards.get(i.itemVersion);
-      if (snap && snap.itemId === i.itemId) cards.push(this.cardToClient(snap));
+      if (snap && snap.itemId === i.itemId && await this.mayShowCard(i.itemVersion)) cards.push(this.cardToClient(snap));
     }
     return cards.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Keeper-safe collection: only approved exercise snapshots and approved dossiers. */
+  async collectionExercises() {
+    const items = await this.approvals.approvedItems();
+    const dossiers = await this.dossiers.approved();
+    const visible = await Promise.all(items.map(async (item) => ({ item, allowed: await this.mayShowCard(item.itemVersion) })));
+    return visible.flatMap(({ item, allowed }) => {
+      if (!allowed) return [];
+      if (item.kind !== 'exercise') return [];
+      const snap = this.snapshots.cards.get(item.itemVersion);
+      if (!snap || snap.itemId !== item.itemId) return [];
+      const card = snap.source.card;
+      return [{ id: card.id, itemVersion: snap.itemVersion, name: card.name, why: card.why,
+        setup: Object.values(card.setup), cautions: card.stop_if, needs: card.needs ?? null,
+        figureUrl: this.cardToClient(snap).figureUrl, dossier: dossiers.get(card.id) ?? null }];
+    }).sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** The figure of an approved card version, or null: an unapproved figure is never served. */
@@ -629,6 +760,7 @@ export class TrainingService {
     const snap = this.snapshots.cards.get(version);
     if (!snap || snap.itemId !== cardItemId(cardId)) return null;
     if (!(await this.approvals.isApproved(snap.itemId, snap.itemVersion))) return null;
+    if (!(await this.mayShowCard(version))) return null;
     return snap.source.figureSvg;
   }
 

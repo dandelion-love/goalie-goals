@@ -61,7 +61,7 @@ export async function seedDemoSession(training: TrainingService, date: string): 
   await training.proposeFor(date);
   await training.dossiers.propose();
   for (const r of await training.approvals.pending()) {
-    if (r.itemId.startsWith('card-') || r.itemId.startsWith('session-')) {
+    if ((r.itemId.startsWith('card-') || r.itemId.startsWith('session-')) && !r.itemId.startsWith('session-spring-legs-paused-')) {
       await training.approvals.approve(r.id, DEMO_PARENT);
     }
   }

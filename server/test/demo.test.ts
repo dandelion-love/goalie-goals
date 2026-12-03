@@ -226,6 +226,8 @@ describe('seed the demo household (AC1)', () => {
     const date = localDate();
     expect((await app.inject({ url: '/api/me', headers: as(KAI) })).json()).toEqual({ role: 'keeper' });
     expect((await app.inject({ url: '/api/me', headers: as(SAM) })).json()).toEqual({ role: 'parent' });
+    const focus = (await app.inject({ url: '/api/focus/squat-to-box', headers: as(KAI) })).json();
+    expect(focus.focus?.claims.length).toBeGreaterThan(0);
     const inbox = await app.inject({ url: '/api/approvals/pending', headers: as(SAM) });
     expect(inbox.statusCode).toBe(200);
     expect(JSON.stringify(inbox.json())).toContain('Squat to box');

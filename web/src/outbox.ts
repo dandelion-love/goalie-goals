@@ -67,7 +67,27 @@ function cleanCard(value: unknown): CardLog | null {
   const c = value as Record<string, unknown> | null;
   if (!c || !str(c.cardId) || !str(c.itemVersion) || !count(c.setsDone) || !Array.isArray(c.cues)) return null;
   if (!c.cues.every(count)) return null;
-  return { cardId: c.cardId, itemVersion: c.itemVersion, setsDone: c.setsDone, cues: [...(c.cues as number[])] };
+  if (c.setFeedback !== undefined && (!Array.isArray(c.setFeedback) || !c.setFeedback.every((v: unknown) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+    const mark = v as Record<string, unknown>;
+    return count(mark.set) && mark.set > 0 && count(mark.cueId);
+  }))) return null;
+  if (c.actualCounts !== undefined && (!Array.isArray(c.actualCounts) || !c.actualCounts.every((v: unknown) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+    const a = v as Record<string, unknown>;
+    return count(a.set) && a.set > 0 && count(a.side) && a.side > 0 && count(a.value) && a.value > 0 && (a.unit === 'reps' || a.unit === 'contacts' || a.unit === 'efforts');
+  }))) return null;
+  if (c.timerSets !== undefined && (!Array.isArray(c.timerSets) || !c.timerSets.every((v: unknown) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+    const a = v as Record<string, unknown>;
+    return count(a.set) && a.set > 0 && count(a.side) && a.side > 0 && count(a.elapsedSeconds) && (a.status === 'completed' || a.status === 'ended-early');
+  }))) return null;
+  return {
+    cardId: c.cardId, itemVersion: c.itemVersion, setsDone: c.setsDone, cues: [...(c.cues as number[])],
+    ...(c.setFeedback !== undefined ? { setFeedback: (c.setFeedback as NonNullable<CardLog['setFeedback']>).map(({ set, cueId }) => ({ set, cueId })) } : {}),
+    ...(c.actualCounts !== undefined ? { actualCounts: (c.actualCounts as NonNullable<CardLog['actualCounts']>).map(({ set, side, value, unit }) => ({ set, side, value, unit })) } : {}),
+    ...(c.timerSets !== undefined ? { timerSets: (c.timerSets as NonNullable<CardLog['timerSets']>).map(({ set, side, elapsedSeconds, status }) => ({ set, side, elapsedSeconds, status })) } : {}),
+  };
 }
 
 function cleanCards(value: unknown): CardLog[] | undefined {

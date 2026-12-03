@@ -11,6 +11,7 @@
     "demo:reset": "node scripts/demoReset.mjs",
     "start": "node dist/index.js",
     "test": "vitest run",
+    "test:essential": "vitest run test/me.test.ts test/approvals.test.ts test/history.test.ts test/baseline.test.ts test/comparison.test.ts test/offlineSync.test.ts test/returnSafety.test.ts test/returnFlow.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

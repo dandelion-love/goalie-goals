@@ -9,6 +9,7 @@
     "build:demo": "tsc -p tsconfig.json --noEmit && vite build --mode demo",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:essential": "vitest run src/SessionPlayer.test.tsx src/OnlineSessionStart.test.tsx src/PausedSpringProposal.test.tsx src/ExerciseComparison.test.tsx src/returnSafety.test.tsx",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

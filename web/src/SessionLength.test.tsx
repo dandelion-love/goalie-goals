@@ -19,7 +19,16 @@ const wake: WakeLockController = {
   subscribe: () => () => {},
 };
 
-const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const click = (name: string | RegExp) => {
+  if (name === 'Set done') {
+    fireEvent.click(screen.getByRole('button', { name: 'Finish set' }));
+    const input = screen.getByLabelText(/Actual .* completed/) as HTMLInputElement;
+    if (!input.value) fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm set' }));
+    return;
+  }
+  fireEvent.click(screen.getByRole('button', { name }));
+};
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 afterEach(cleanup);

@@ -63,7 +63,7 @@ describe('offline (AC2)', () => {
     // Reload with the network off.
     state.online = false;
     render(<App fetchImpl={server.fetchImpl} wakeLock={wake} now={NOW} offlineStore={store} pauseStore={new MemoryPauseStore()} />);
-    expect(await screen.findByText(/You're offline\. Today's session and the pause still work on this device\./)).toBeTruthy();
+    expect(await screen.findByText(/You're offline\. You can still pause training\./)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Today', level: 1 })).toBeTruthy();
     expect(await screen.findByText('Saved on this device.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Start session' }));

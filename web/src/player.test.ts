@@ -119,6 +119,29 @@ describe('session player flow', () => {
 describe('the card logs for the session history (story 113)', () => {
   const warm = [next, next];
 
+  it('records each timed side separately without inferring left or right', () => {
+    const bilateral = { ...PLANK, dose: { ...PLANK.dose, per_side: true } };
+    const session = demoSession({ warmUp: [], coolDown: [], cards: [bilateral] });
+    const steps = stepsOf(session);
+    const actions: Action[] = [next, { type: 'timed-end', elapsedSeconds: 20, status: 'completed' }, { type: 'timed-end', elapsedSeconds: 4, status: 'ended-early' }];
+    const result = actions.reduce((state, action) => reduce(steps, state, action), initialState(steps));
+    expect(result.cards[0].timerSets).toEqual([
+      { set: 1, side: 1, elapsedSeconds: 20, status: 'completed' },
+      { set: 1, side: 2, elapsedSeconds: 4, status: 'ended-early' },
+    ]);
+  });
+
+  it('keeps each confirmed count with its set and side', () => {
+    const session = demoSession({ warmUp: [], coolDown: [], cards: [BRIDGE] });
+    const steps = stepsOf(session);
+    const actions: Action[] = [next, { type: 'set-reps', reps: 8 }, next, next, next, { type: 'set-reps', reps: 12 }, next];
+    const result = actions.reduce((state, action) => reduce(steps, state, action), initialState(steps));
+    expect(result.cards[0].actualCounts).toEqual([
+      { set: 1, side: 1, value: 8, unit: 'reps' },
+      { set: 2, side: 1, value: 12, unit: 'reps' },
+    ]);
+  });
+
   it('starts every card at zero sets, so a stop in the warm-up still names each card', () => {
     expect(run([next, { type: 'stop', outcome: 'stopped' }, { type: 'stop-final' }]).cards).toEqual([
       { cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 0, cues: [] },
@@ -142,14 +165,16 @@ describe('the card logs for the session history (story 113)', () => {
     ]);
     expect(s.outcome).toBe('hurt');
     expect(s.cards).toEqual([
-      { cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 2, cues: [2, 0] },
-      { cardId: 'glute-bridge', itemVersion: BRIDGE.itemVersion, setsDone: 1, cues: [1] },
+      { cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 2, cues: [2, 0], setFeedback: [{ set: 1, cueId: 2 }, { set: 2, cueId: 0 }] },
+      { cardId: 'glute-bridge', itemVersion: BRIDGE.itemVersion, setsDone: 1, cues: [1], setFeedback: [{ set: 1, cueId: 1 }] },
     ]);
     // The cue text stays on the screen's own list; the log holds ids only.
     expect(JSON.stringify(s.cards)).not.toContain(PLANK.cues[2]);
   });
 
-  it('a skipped rating counts the set and no cue', () => {
-    expect(run([...warm, next, next, next]).cards[0]).toMatchObject({ setsDone: 1, cues: [] });
+  it('keeps a positive cue on the second set when the first was skipped', () => {
+    expect(run([...warm, next, next, next]).cards[0]).toMatchObject({ setsDone: 1, cues: [], setFeedback: [] });
+    expect(run([...warm, next, next, next, next, next, { type: 'praise', cue: PLANK.cues[0] }]).cards[0])
+      .toMatchObject({ setsDone: 2, cues: [0], setFeedback: [{ set: 2, cueId: 0 }] });
   });
 });
