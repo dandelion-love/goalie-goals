@@ -8,7 +8,8 @@
   ],
   "scripts": {
     "build": "npm run build --workspace web && npm run build --workspace server",
-    "test": "npm test --workspace server && npm test --workspace web",
+    "test": "npm run test:essential --workspaces",
+    "test:full": "npm test --workspaces",
     "typecheck": "npm run typecheck --workspace server && npm run typecheck --workspace web",
     "licences": "node scripts/check-licences.mjs",
     "demo": "npm run build:demo --workspace web && npm run demo:seed --workspace server",

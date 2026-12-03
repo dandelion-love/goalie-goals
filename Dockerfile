@@ -12,6 +12,7 @@ COPY web/package.json web/
 RUN npm ci --no-audit --no-fund
 COPY server server
 COPY web web
+COPY content content
 RUN npm run build
 
 FROM node:22-alpine AS deps

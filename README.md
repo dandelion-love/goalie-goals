@@ -30,3 +30,8 @@ Sign-in is with Google accounts, limited to an allowlist kept outside the repo.
 - Keep private terms (names, places, teams) in `~/.config/goalie-goals/private-terms.txt`,
   one per line. That file is never committed.
 - Guard tests: `python3 tests/test_privacy_guard.py`
+
+Run `npm test` for the essential checks used by deployment. They cover sign-in,
+approval, practice, pain and staged return, offline sync, and progress evidence.
+Use `npm run test:full` for the full diagnostic suite or run a file directly,
+for example `npm test --workspace web -- src/SessionHistory.test.tsx`.
