@@ -481,7 +481,7 @@ export async function buildApp({
   const activeProof = async () => { const current = await stage(); return current ? proofFor(current.index) : null; };
   const readiness = proofFor(3);
   const review = readiness && proofStore && db ? ProgressionReview.fromOwnerArchive(db, readiness, proofStore, root, 'sha256:836073df2f6a8c3c94e99bf990df658d', seriesComplete) : undefined;
-  registerTrainingRoutes(app, { training: trainingService, roles: roleStore, isPaused: () => painService.isPaused(), returnPending: async () => (!returnEnabled && !!(await returnActivation?.isActive())) || !!(await returnDrafts?.exists()) || (returnEnabled && await painService.returnPending()), history: historyService, gate: resetPainGate, currentGeneration: () => currentGeneration, returnFlow, startGuard, db });
+  registerTrainingRoutes(app, { training: trainingService, roles: roleStore, clock: progressionClock, isPaused: () => painService.isPaused(), returnPending: async () => (!returnEnabled && !!(await returnActivation?.isActive())) || !!(await returnDrafts?.exists()) || (returnEnabled && await painService.returnPending()), history: historyService, gate: resetPainGate, currentGeneration: () => currentGeneration, returnFlow, startGuard, db });
   registerHistoryRoutes(app, { history: historyService, roles: roleStore, gate: resetPainGate, isPaused: () => painService.isPaused(), currentGeneration: () => currentGeneration, syntheticSquatProof, cardApproved: approvedDose, readiness: readiness ? activeProof : undefined, returnFlow });
   if (readiness && review) {
     const safetyClear = async () => {
@@ -504,7 +504,8 @@ export async function buildApp({
     if (!candidate) throw new ConfigError('Approved progression candidate missing');
     // Conservative until durable restart and transition state are available: no readiness,
     // no archived card projection. This does not add the card to a scheduled session.
-    trainingService.registerArchivedCard(candidate.card, async () => await review.hasGuardedApproval() && await safetyClear() && await seriesComplete());
+    trainingService.registerArchivedCard(candidate.card,
+      async () => await review.hasGuardedApproval() && await safetyClear() && await seriesComplete(), candidate.dossier);
     registerSquatProofRoutes(app, activeProof, roleStore, resetPainGate, () => currentGeneration);
     const currentReview = async () => {
       const current = await stage();

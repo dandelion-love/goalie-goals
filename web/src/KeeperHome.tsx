@@ -368,12 +368,12 @@ export function KeeperHome({
         onResume={resumed}
         progress={progress}
         hurtForm={<PainReportForm onSend={send} onMistake={mistake} />}
-        onExit={() => {
+        onExit={(destination) => {
           // A transition (story #98 AC5): the tap paints its response at once, and the home,
           // a large render, follows without holding the tap's frame.
           startTransition(() => {
             returning.current = true;
-            navigate('today');
+            navigate(destination ?? 'today');
             setPlaying(null);
             setProgress(null);
           });
@@ -398,7 +398,7 @@ export function KeeperHome({
     if (session.requiresGloves || session.requiresOnlineStart) {
       const event = startEvent(session, now(), true);
       equipmentStart.current = true;
-      setEquipmentMessage(session.requiresOnlineStart ? 'Checking the return plan…' : 'Checking goalkeeper gloves…');
+      setEquipmentMessage(session.requiresOnlineStart ? 'Checking the approved session…' : 'Checking goalkeeper gloves…');
       void (fetchImpl ?? fetch)('/api/training/started', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
@@ -410,7 +410,7 @@ export function KeeperHome({
         setEquipmentMessage('');
         startTransition(() => setPlaying(session));
       }).catch(() => {
-        setEquipmentMessage(session.requiresOnlineStart ? 'Connect to check the return plan before starting.' : 'Connect to check that goalkeeper gloves are available before starting.');
+        setEquipmentMessage(session.requiresOnlineStart ? 'Connect to check the approved session before starting.' : 'Connect to check that goalkeeper gloves are available before starting.');
         setChanged((n) => n + 1);
       }).finally(() => { equipmentStart.current = false; });
       return;

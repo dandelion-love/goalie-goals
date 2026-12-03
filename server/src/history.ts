@@ -19,6 +19,7 @@
 // the record itself reaches a log. Records live in the household's own store: in memory, or a
 // Firestore collection of their own. `deleteAll` removes every record with the household.
 
+import { createHash } from 'node:crypto';
 import type { Role } from './roles.js';
 import { bumpEvidenceRevision, evidenceRevisionRef, readEvidenceRevision } from './evidenceRevision.js';
 import type { Dose, DoseKind } from './content.js';
@@ -46,6 +47,8 @@ export interface CardRecord {
   dose: RecordDose;
   /** Positions in the card version's cue list, one for each set rated good. */
   cueIds: number[];
+  /** Session feedback linked to a completed set. Absent on older clients. */
+  setFeedback?: SetFeedback[];
   /** Parent-confirmed actual work, indexed by completed set; absent on older records. */
   squatSets?: (SquatSet | null)[];
   actualCounts?: StoredActualCount[];
@@ -53,6 +56,7 @@ export interface CardRecord {
 }
 
 export interface SquatSet { actualReps: number; clean: boolean; revision?: number }
+type SetFeedback = { set: number; cueId: number };
 export interface StoredActualCount { set: number; side: number; value: number; unit: 'reps' | 'contacts' | 'efforts'; enteredBy: 'keeper' }
 export interface StoredTimerSet { set: number; side: number; elapsedSeconds: number; status: 'completed' | 'ended-early'; source: 'timer' }
 
@@ -86,6 +90,19 @@ export interface SessionInstance {
   startedAt?: string;
 }
 
+/** A first received, version-bound observation; receipt does not prove occurrence order. */
+export interface BaselinePin { cardId: string; itemVersion: string; source: 'keeper' | 'timer'; unit: 'reps' | 'contacts' | 'efforts' | 'seconds'; set: number; side: number; recordId: string }
+const BASELINE_COLLECTION = 'baselinePins';
+function pinsFor(record: HistoryRecord): BaselinePin[] {
+  return record.cards.flatMap((card) => [
+    ...(card.actualCounts ?? []).map((count): BaselinePin => ({ cardId: card.cardId, itemVersion: card.itemVersion, source: 'keeper', unit: count.unit, set: count.set, side: count.side, recordId: record.id })),
+    ...(card.timerSets ?? []).filter((timer) => timer.status === 'completed').map((timer): BaselinePin => ({ cardId: card.cardId, itemVersion: card.itemVersion, source: 'timer', unit: 'seconds', set: timer.set, side: timer.side, recordId: record.id })),
+  ]);
+}
+function pinId(pin: BaselinePin): string {
+  return createHash('sha256').update(JSON.stringify([pin.cardId, pin.itemVersion, pin.source, pin.unit, pin.set, pin.side])).digest('hex');
+}
+
 /** The household's records. Behind an interface like the other stores. */
 export interface HistoryStore {
   /** Keep a record; false (and nothing written) when one with its id is already kept. */
@@ -96,6 +113,8 @@ export interface HistoryStore {
   isBound(record: HistoryRecord): Promise<boolean>;
   /** All stored records and starts, or null if any stored entry cannot be interpreted. */
   readinessSnapshot(): Promise<{ records: HistoryRecord[]; instances: SessionInstance[] } | null>;
+  /** First received observations, keyed by exact card version and source. */
+  baselinePins(): Promise<BaselinePin[]>;
   /** Every record, in no set order. */
   list(): Promise<HistoryRecord[]>;
   confirmSquatSet(id: string, version: string, set: number, evidence: SquatSet, previous: SquatSet | null): Promise<boolean>;
@@ -111,6 +130,7 @@ export class MemoryHistoryStore implements HistoryStore {
   #records = new Map<string, HistoryRecord>();
   #instances = new Map<string, SessionInstance>();
   #sequence = 0;
+  #pins = new Map<string, BaselinePin>();
 
   async add(record: HistoryRecord): Promise<boolean> {
     if (this.#records.has(record.id)) return false;
@@ -135,8 +155,11 @@ export class MemoryHistoryStore implements HistoryStore {
     if (previous) return false;
     this.#records.set(record.id, copy({ ...record, instanceId }));
     instance.recordId = record.id;
+    for (const pin of pinsFor(record)) if (!this.#pins.has(pinId(pin))) this.#pins.set(pinId(pin), pin);
     return true;
   }
+
+  async baselinePins(): Promise<BaselinePin[]> { return structuredClone([...this.#pins.values()]); }
 
   async list(): Promise<HistoryRecord[]> {
     return [...this.#records.values()].map(copy);
@@ -160,6 +183,7 @@ export class MemoryHistoryStore implements HistoryStore {
   async deleteAll(): Promise<void> {
     this.#records.clear();
     this.#instances.clear();
+    this.#pins.clear();
     this.#sequence = 0;
   }
 }
@@ -193,7 +217,7 @@ const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 function sameInstance(a: SessionInstance, b: SessionInstance): boolean {
   return a.id === b.id && a.itemId === b.itemId && a.itemVersion === b.itemVersion && (a.plannedDate === undefined || a.plannedDate === b.plannedDate) && JSON.stringify(a.cards) === JSON.stringify(b.cards);
 }
-function instanceMatches(i: SessionInstance, r: HistoryRecord): boolean {
+export function instanceMatches(i: SessionInstance, r: HistoryRecord): boolean {
   return i.itemId === r.itemId && i.itemVersion === r.itemVersion && (i.plannedDate === undefined || i.plannedDate === r.date) &&
     JSON.stringify(i.cards) === JSON.stringify(r.cards.map(({ cardId, itemVersion }) => ({ cardId, itemVersion })));
 }
@@ -215,7 +239,22 @@ function sameBoundRecord(old: HistoryRecord, next: HistoryRecord, instanceId: st
 }
 
 const isInt = (v: unknown, min = 0): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min;
+const SET_FEEDBACK_FIELDS = new Set(['set', 'cueId']);
 const DOSE_KINDS: readonly DoseKind[] = ['reps', 'contacts', 'efforts', 'hold'];
+
+function readSetFeedback(value: unknown, setsDone: number, cueIds: readonly number[]): SetFeedback[] | null {
+  if (!Array.isArray(value) || value.length !== cueIds.length) return null;
+  const feedback: SetFeedback[] = [];
+  let previousSet = 0;
+  for (const mark of value) {
+    if (!isObject(mark) || !onlyFields(mark, SET_FEEDBACK_FIELDS) ||
+        !isInt(mark.set, 1) || mark.set <= previousSet || mark.set > setsDone ||
+        !isInt(mark.cueId) || mark.cueId !== cueIds[feedback.length]) return null;
+    feedback.push({ set: mark.set, cueId: mark.cueId });
+    previousSet = mark.set;
+  }
+  return feedback;
+}
 
 function readDose(value: unknown): RecordDose | null {
   const d = value as Record<string, unknown> | null;
@@ -235,6 +274,8 @@ function readCard(value: unknown): CardRecord | null {
   if (typeof c.cardId !== 'string' || typeof c.itemVersion !== 'string' || typeof c.name !== 'string') return null;
   if (!isInt(c.setsDone) || !isInt(c.setsPlanned) || !dose || !Array.isArray(c.cueIds)) return null;
   if (!c.cueIds.every((n) => isInt(n))) return null;
+  const setFeedback = c.setFeedback === undefined ? undefined : readSetFeedback(c.setFeedback, c.setsDone, c.cueIds);
+  if (setFeedback === null) return null;
   const squatSets = c.squatSets;
   if (squatSets !== undefined && (!Array.isArray(squatSets) || !squatSets.every((s) =>
     s === null || (s && typeof s === 'object' && isInt(s.actualReps, 1) && typeof s.clean === 'boolean' && isInt(s.revision, 1))))) return null;
@@ -252,6 +293,7 @@ function readCard(value: unknown): CardRecord | null {
     setsPlanned: c.setsPlanned,
     dose,
     cueIds: [...(c.cueIds as number[])],
+    ...(setFeedback !== undefined ? { setFeedback } : {}),
     ...(c.actualCounts !== undefined ? { actualCounts: structuredClone(c.actualCounts as StoredActualCount[]) } : {}),
     ...(c.timerSets !== undefined ? { timerSets: structuredClone(c.timerSets as StoredTimerSet[]) } : {}),
     ...(squatSets !== undefined ? { squatSets: squatSets as (SquatSet | null)[] } : {}),
@@ -357,13 +399,24 @@ export class FirestoreHistoryStore implements HistoryStore {
         return instance.recordId === record.id && !!previous && sameBoundRecord(previous, record, instanceId);
       }
       if (historySnap.exists) return false;
+      const pins = pinsFor(record).map((pin) => ({ pin, ref: db.collection(BASELINE_COLLECTION).doc(pinId(pin)) }));
+      const existingPins = await Promise.all(pins.map(({ ref }) => tx.get(ref)));
       const revision = evidenceRevisionRef(db);
       await readEvidenceRevision(tx, revision);
       const { id: _id, ...data } = record;
+      pins.forEach(({ pin, ref }, i) => { if (!existingPins[i].exists) tx.create(ref, { ...pin }); });
       tx.create(history, { ...data, instanceId });
       tx.set(start, { ...instance, recordId: record.id });
       bumpEvidenceRevision(tx, revision);
       return true;
+    });
+  }
+
+  async baselinePins(): Promise<BaselinePin[]> {
+    const snap = await this.db.collection(BASELINE_COLLECTION).get();
+    return snap.docs.flatMap((doc) => {
+      const p = doc.data() as Partial<BaselinePin>;
+      return typeof p.cardId === 'string' && typeof p.itemVersion === 'string' && typeof p.recordId === 'string' && (p.source === 'keeper' || p.source === 'timer') && (p.unit === 'reps' || p.unit === 'contacts' || p.unit === 'efforts' || p.unit === 'seconds') && Number.isInteger(p.set) && Number.isInteger(p.side) && pinId(p as BaselinePin) === doc.id ? [p as BaselinePin] : [];
     });
   }
 
@@ -411,6 +464,8 @@ export class FirestoreHistoryStore implements HistoryStore {
     const instances = await this.db.collection(INSTANCE_COLLECTION).get();
     for (const d of instances.docs) await d.ref.delete();
     await (this.db as unknown as FsDb).collection('sessionSequence').doc('counter').delete();
+    const pins = await this.db.collection(BASELINE_COLLECTION).get();
+    for (const d of pins.docs) await d.ref.delete();
   }
 }
 
@@ -426,7 +481,7 @@ export type RefusalReason =
 export type SubmitResult = { ok: true } | { ok: false; status: number; reason: RefusalReason };
 
 const BODY_FIELDS = new Set(['id', 'date', 'itemId', 'itemVersion', 'outcome', 'cards', 'instanceId']);
-const CARD_FIELDS = new Set(['cardId', 'itemVersion', 'setsDone', 'cues', 'actualCounts', 'timerSets']);
+const CARD_FIELDS = new Set(['cardId', 'itemVersion', 'setsDone', 'cues', 'setFeedback', 'actualCounts', 'timerSets']);
 
 const onlyFields = (o: object, allowed: Set<string>) => Object.keys(o).every((k) => allowed.has(k));
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -462,6 +517,7 @@ export interface HistoryCardView {
   counted?: boolean;
   timed?: boolean;
   timerSets?: StoredTimerSet[] | null;
+  setFeedback?: (SetFeedback & { cueText: string | null; source: 'session-feedback' })[];
 }
 
 export interface HistoryView {
@@ -477,7 +533,7 @@ export interface HistoryView {
 
 export interface HistoryServiceDeps {
   store: HistoryStore;
-  training: Pick<TrainingService, 'hasStarted' | 'sessionCards' | 'cardCues'>;
+  training: Pick<TrainingService, 'hasStarted' | 'sessionCards' | 'cardCues'> & Partial<Pick<TrainingService, 'restorePausedSpring'>>;
   clock?: () => Date;
 }
 
@@ -538,6 +594,7 @@ export class HistoryService {
       if (!onlyFields(c, CARD_FIELDS)) return refuse(400, 'unknown-field');
       if (typeof c.cardId !== 'string' || typeof c.itemVersion !== 'string' || !isInt(c.setsDone)) return refuse(400, 'invalid');
       if (!Array.isArray(c.cues) || !c.cues.every((n) => isInt(n))) return refuse(400, 'invalid');
+      if (c.setFeedback !== undefined && instanceId === undefined) return refuse(400, 'invalid');
       if (c.actualCounts !== undefined && (!Array.isArray(c.actualCounts) || !c.actualCounts.every((a) =>
         isObject(a) && onlyFields(a, new Set(['set', 'side', 'value', 'unit'])) && isInt(a.set, 1) &&
         isInt(a.side, 1) && isInt(a.value, 1) && (a.unit === 'reps' || a.unit === 'contacts' || a.unit === 'efforts')))) return refuse(400, 'invalid');
@@ -555,10 +612,12 @@ export class HistoryService {
     if (cards.length !== shape.cards.length) return refuse(400, 'cards-mismatch');
     const kept: CardRecord[] = [];
     for (const [i, card] of shape.cards.entries()) {
-      const sent = cards[i] as { cardId: string; itemVersion: string; setsDone: number; cues: number[]; actualCounts?: Omit<StoredActualCount, 'enteredBy'>[]; timerSets?: Omit<StoredTimerSet, 'source'>[] };
+      const sent = cards[i] as { cardId: string; itemVersion: string; setsDone: number; cues: number[]; setFeedback?: unknown; actualCounts?: Omit<StoredActualCount, 'enteredBy'>[]; timerSets?: Omit<StoredTimerSet, 'source'>[] };
       if (sent.cardId !== card.cardId || sent.itemVersion !== card.itemVersion) return refuse(400, 'cards-mismatch');
       if (sent.setsDone > card.dose.sets || sent.cues.length > sent.setsDone) return refuse(400, 'cards-mismatch');
       if (sent.cues.some((n) => n >= card.cues.length)) return refuse(400, 'cards-mismatch');
+      const setFeedback = sent.setFeedback === undefined ? undefined : readSetFeedback(sent.setFeedback, sent.setsDone, sent.cues);
+      if (setFeedback === null) return refuse(400, 'cards-mismatch');
       const counts = sent.actualCounts;
       if (counts) {
         const keys = new Set<string>();
@@ -590,6 +649,7 @@ export class HistoryService {
         setsPlanned: card.dose.sets,
         dose: recordDose(card.dose),
         cueIds: [...sent.cues],
+        ...(setFeedback !== undefined ? { setFeedback } : {}),
         ...(counts !== undefined ? { actualCounts: counts.map((count) => ({ ...count, enteredBy: 'keeper' as const })) } : {}),
         ...(sent.timerSets !== undefined ? { timerSets: sent.timerSets.map((timer) => ({ ...timer, source: 'timer' as const })) } : {}),
       });
@@ -600,12 +660,133 @@ export class HistoryService {
     return { ok: true };
   }
 
+  /** Restore the exact started version for queued history after a restart, even during a hold. */
+  async restoreScheduledHistory(body: unknown): Promise<void> {
+    if (!body || typeof body !== 'object') return;
+    const value = body as { itemId?: unknown; itemVersion?: unknown; date?: unknown };
+    if (typeof value.itemId !== 'string' || typeof value.itemVersion !== 'string' || typeof value.date !== 'string' ||
+        value.itemId !== `session-spring-legs-paused-${value.date}` || !DATE_RE.test(value.date)) return;
+    await this.training.restorePausedSpring?.(value.date, true);
+  }
+
   /** The newest records first (by the keeper's date, then by arrival), as the homes show them. */
   async recent(limit = RECENT): Promise<HistoryView[]> {
     const records = (await this.store.list()).sort(
       (a, b) => b.date.localeCompare(a.date) || b.at.getTime() - a.at.getTime(),
     );
     return records.slice(0, limit).map((r) => this.view(r));
+  }
+
+  /** Household session lookup is independent of the recent list. */
+  async sessionById(id: string): Promise<HistoryView | null> {
+    if (!ID_RE.test(id)) return null;
+    const record = (await this.store.list()).find((item) => item.id === id);
+    return record ? this.view(record) : null;
+  }
+
+  /** Pins do not depend on the recent list and cannot assert the first performed session. */
+  async baselines() {
+    const [pins, records] = await Promise.all([this.store.baselinePins(), this.store.list()]);
+    return Promise.all(pins.map(async (pin) => {
+      const record = records.find((r) => r.id === pin.recordId);
+      const card = record?.cards.find((c) => c.cardId === pin.cardId && c.itemVersion === pin.itemVersion);
+      if (!record || !card || !record.instanceId || !(await this.store.isBound(record))) return { ...pin, sourceSession: null };
+      const sourceSession = this.view(record);
+      sourceSession.cards = sourceSession.cards.map((view, index) => ({ ...view, itemVersion: record.cards[index].itemVersion }));
+      return { ...pin, sourceSession };
+    }));
+  }
+
+  /** Compare only exact, bound slots; start order is not proof of offline occurrence order. */
+  async comparisons(records?: NonNullable<Awaited<ReturnType<HistoryStore['readinessSnapshot']>>>, cardId?: string) {
+    const [baselines, snapshot] = await Promise.all([this.store.baselinePins(), records ?? this.store.readinessSnapshot()]);
+    if (!snapshot) return { state: 'unknown' as const, comparisons: [] };
+    const scoped = cardId === undefined ? baselines : baselines.filter((pin) => pin.cardId === cardId);
+    const comparisons = scoped.map((pin) => {
+      const candidates: { record: HistoryRecord; sequence: number; value: number }[] = [];
+      const incomplete: { id: string; sequence: number | null }[] = [];
+      let uncertain = false;
+      for (const record of snapshot.records) {
+        const card = record.cards.find((c) => c.cardId === pin.cardId && c.itemVersion === pin.itemVersion);
+        if (!card) continue;
+        const instance = snapshot.instances.find((i) => i.id === record.instanceId);
+        const sequence = instance && instance.recordId === record.id && instanceMatches(instance, record) &&
+          instance.sequence && instance.late === false ? instance.sequence : null;
+        const counts = pin.source === 'keeper' ? card.actualCounts?.filter((count) => count.unit === pin.unit) : undefined;
+        const timers = pin.source === 'timer' ? card.timerSets : undefined;
+        if (record.outcome !== 'done') {
+          if (cardId !== undefined && (card.setsDone > 0 || counts?.length || timers?.length)) {
+            incomplete.push({ id: record.id, sequence });
+          }
+          continue;
+        }
+        if (cardId !== undefined && (counts || timers)) {
+          const expected = card.setsPlanned * (card.dose.perSide ? 2 : 1);
+          const completed = counts?.length ?? timers?.filter((timer) => timer.status === 'completed').length;
+          if (card.setsDone < card.setsPlanned || completed !== expected) {
+            incomplete.push({ id: record.id, sequence });
+            continue;
+          }
+        }
+        if (card.setsDone < pin.set) continue;
+        const value = counts?.find((count) => count.set === pin.set && count.side === pin.side)?.value ??
+          timers?.find((timer) => timer.set === pin.set && timer.side === pin.side && timer.status === 'completed')?.elapsedSeconds ?? null;
+        // A legacy record with no observation cannot itself compete for this slot.
+        if (value === null) continue;
+        if (sequence === null) { uncertain = true; continue; }
+        candidates.push({ record, sequence, value });
+      }
+      candidates.sort((a, b) => a.sequence - b.sequence);
+      const baseline = candidates.find((c) => c.record.id === pin.recordId);
+      const last = candidates.at(-1);
+      const hasIncompleteSource = incomplete.some((entry) => entry.id === pin.recordId ||
+        entry.sequence === null || (last && entry.sequence > last.sequence));
+      const state = hasIncompleteSource ? 'incomplete-work' : !baseline ? 'baseline-incomplete' : uncertain || (last?.record.id === baseline.record.id && candidates.length > 1)
+        ? 'order-unknown' : !last || last.record.id === baseline.record.id ? 'one-point' : 'comparable';
+      // Keep the pinned starting point and a short recent window. No points are
+      // ordered when a matching observation arrived with uncertain chronology.
+      const ordered = baseline && (state === 'comparable' || state === 'one-point')
+        ? candidates.filter((candidate) => candidate.sequence >= baseline.sequence) : [];
+      const tail = ordered.slice(1);
+      const points = [...ordered.slice(0, 1), ...tail.slice(-5)].map(({ record, value }) =>
+        ({ sessionId: record.id, date: record.date, value }));
+      const source = (record: HistoryRecord) => {
+        const view = this.view(record);
+        view.cards = view.cards.map((c, index) => ({ ...c, itemVersion: record.cards[index].itemVersion }));
+        return view;
+      };
+      return { cardId: pin.cardId, itemVersion: pin.itemVersion, source: pin.source, unit: pin.unit, set: pin.set, side: pin.side,
+        state,
+        baseline: baseline ? { value: baseline.value, session: source(baseline.record) } : null,
+        latest: state === 'comparable' && last ? { value: last.value, session: source(last.record) } : null,
+        ...(cardId === undefined ? {} : { trend: { points, omitted: Math.max(0, tail.length - 5) } }) };
+    });
+    return { state: 'available' as const, comparisons };
+  }
+
+  /** Summary of accepted records for a requested local calendar week; unsynced work is unknown. */
+  async weekly(start: string) {
+    const startMs = Date.parse(`${start}T00:00:00Z`);
+    if (!DATE_RE.test(start) || !Number.isFinite(startMs) || new Date(startMs).toISOString().slice(0, 10) !== start || new Date(startMs).getUTCDay() !== 1) return null;
+    const end = new Date(startMs + 7 * 86400000).toISOString().slice(0, 10);
+    const records = (await this.store.list()).filter((record) => record.date >= start && record.date < end);
+    const bound = await Promise.all(records.map((record) => this.store.isBound(record)));
+    const work = { reps: 0, contacts: 0, efforts: 0 };
+    let completedTimers = 0, earlyTimers = 0, unavailableCards = 0, partialCards = 0;
+    records.forEach((record, index) => record.cards.forEach((card) => {
+      if (!bound[index]) { unavailableCards++; return; }
+      const expected = card.setsPlanned * (card.dose.perSide ? 2 : 1);
+      if (card.dose.kind === 'hold') {
+        if (!card.timerSets?.length) unavailableCards++;
+        else if (card.timerSets.length < expected) partialCards++;
+        for (const timer of card.timerSets ?? []) timer.status === 'completed' ? completedTimers++ : earlyTimers++;
+      } else {
+        if (!card.actualCounts?.length) unavailableCards++;
+        else if (card.actualCounts.length < expected) partialCards++;
+        for (const count of card.actualCounts ?? []) work[count.unit] += count.value;
+      }
+    }));
+    return { start, endExclusive: end, activity: { sessions: records.length, finished: records.filter((r) => r.outcome === 'done').length, stopped: records.filter((r) => r.outcome !== 'done').length }, work, evidence: { completedTimers, earlyTimers, unavailableCards, partialCards } };
   }
 
   async squatEvidenceDetail(): Promise<SquatEvidenceDetail> {
@@ -630,7 +811,7 @@ export class HistoryService {
     await this.store.deleteAll();
   }
 
-  private view(r: HistoryRecord): HistoryView {
+  view(r: HistoryRecord): HistoryView {
     const cards = r.cards.map((c): HistoryCardView => {
       const cues = this.training.cardCues(c.itemVersion);
       const good = cues ? [...new Set(c.cueIds)].sort((a, b) => a - b).map((n) => cues[n]).filter((t): t is string => !!t) : [];
@@ -642,6 +823,9 @@ export class HistoryService {
         work: workText(c.dose),
         goodCount: c.cueIds.length,
         goodCues: good,
+        ...(c.setFeedback !== undefined ? { itemVersion: c.itemVersion, setFeedback: c.setFeedback.map((mark) => ({
+          ...mark, cueText: cues?.[mark.cueId] ?? null, source: 'session-feedback' as const,
+        })) } : {}),
         counted: c.dose.kind !== 'hold',
         actualCounts: c.actualCounts ?? null,
         timed: c.dose.kind === 'hold',

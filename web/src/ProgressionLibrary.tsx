@@ -7,6 +7,7 @@ import { TradingCard } from './CardTile';
 import { collectionArtwork } from './collectionArtwork';
 import { isFocusReviewData, type FocusReviewData } from './FocusReview';
 import { ParentFocusReview } from './ParentFocusReview';
+import { NextSquatGuidance } from './NextSquatGuidance';
 import { FocusCardBack } from './FocusCardBack';
 
 /** Role-authorized projections only; browsing does not post or change any household state. */
@@ -50,7 +51,8 @@ export function ProgressionLibrary({ fetchImpl = fetch, refresh = 0, held = fals
       <div className="rank-selector" aria-label="Choose squat rank"><button type="button" aria-pressed={rank === 0} onClick={() => setRank(0)}>Bronze</button><button type="button" aria-pressed={rank === 1} onClick={() => setRank(1)}>Silver</button></div>
       <div className="comparison-card"><TradingCard key={comparison.id} kind="Exercise" name={comparison.name} level={rank + 1} series="Squat" footer={`Squat · ${rank ? 'Silver' : 'Bronze'}`} state={rank ? 'Earned' : 'Previous'} summary={comparison.dossier?.headline} artwork={collectionArtwork[comparison.id]} fallbackArtwork={comparison.figureUrl} buttonRef={(node) => { if (node) seriesButtons.current.set(comparison.id, node); else seriesButtons.current.delete(comparison.id); }} onOpen={() => open(comparison.id, seriesButtons.current.get(comparison.id) ?? null)} backFace={<FocusCardBack name={comparison.name} focus={rank === 0 ? focus : null} />} /></div>
     </section>}
+    {before && <NextSquatGuidance fetchImpl={fetchImpl} refresh={refresh + attempt} held={held} />}
     <ProgressionTree cards={cards.map((card) => ({ id: card.id, figureUrl: card.figureUrl, headline: card.dossier?.headline }))} states={{ 'squat-to-box': held ? 'held' : readiness }} onOpen={open} />
     {parent && <><ParentProgressionReview fetchImpl={fetchImpl} onChanged={() => setAttempt((n) => n + 1)} /><ParentFocusReview fetchImpl={fetchImpl} onChanged={() => setAttempt((n) => n + 1)} /></>}
-  </div>{current && (selected ? <ApprovedExerciseDetail exercise={selected} fetchImpl={fetchImpl} onBack={back} /> : <article className="card"><p>This exercise is not available.</p><button onClick={back}>Back</button></article>)}</>;
+  </div>{current && (selected ? <ApprovedExerciseDetail exercise={selected} fetchImpl={fetchImpl} held={held} onOpenNext={(origin) => open('squat-to-box-pause', origin)} onBack={back} /> : <article className="card"><p>This exercise is not available.</p><button onClick={back}>Back</button></article>)}</>;
 }

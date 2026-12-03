@@ -135,6 +135,21 @@ export class SquatProofService {
     return this.proofs.finish(token, proof);
   }
 
+  /** Cite only the same verified window that produced the readiness result. */
+  async statusEvidence(): Promise<{ status: SquatReadiness; sources: { id: string; date: string; title: string }[] }> {
+    const status = await this.status();
+    if (status !== 'one-qualifying' && status !== 'ready-for-parent') return { status, sources: [] };
+    const window = await this.window();
+    if (!window) return { status: 'unknown', sources: [] };
+    const check = await this.status();
+    const latest = await this.window();
+    if (check !== status || !latest || digest(window.snapshot) !== digest(latest.snapshot)) return { status: 'unknown', sources: [] };
+    const squat = window.ordered.filter((record) => record.cards.some((card) => card.cardId === 'squat-to-box'));
+    const count = status === 'ready-for-parent' ? 2 : 1;
+    if (squat.length < count) return { status: 'unknown', sources: [] };
+    return { status, sources: squat.slice(-count).map(({ id, date, title }) => ({ id, date, title })) };
+  }
+
   async status(): Promise<SquatReadiness> {
     const pain = await this.painHistory();
     if (pain.anyPain) return 'held';

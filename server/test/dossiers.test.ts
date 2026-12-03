@@ -15,9 +15,10 @@ import {
   MemoryAuditLog,
 } from '../src/approvals.js';
 import { InAppNotifier } from '../src/notifier.js';
-import { loadContent, type ContentLibrary } from '../src/content.js';
+import { defaultContentRoot, loadContent, type ContentLibrary } from '../src/content.js';
 import { dossierItemId, weeksLabel, type ClientDossier } from '../src/dossiers.js';
-import { STARTER_SESSION, SingleSessionPlan, TrainingService } from '../src/training.js';
+import { cardSnapshot, STARTER_SESSION, SingleSessionPlan, TrainingService } from '../src/training.js';
+import { ownerApprovedSquatVersions } from '../src/ownerProgression.js';
 import { FakeFirestore } from './fakeFirestore.js';
 
 // Story 115: the plank's dossier goes through parent approval like a card, shows on the card
@@ -71,6 +72,27 @@ describe('content', () => {
     expect(PLANK.contentHash).toMatch(/^[0-9a-f]{64}$/);
     // A dossier is never read as a card.
     expect(CONTENT.cards.has('plank.dossier')).toBe(false);
+  });
+
+  it('pairs archived decision evidence to the exact card version without publishing the dossier', async () => {
+    const archived = ownerApprovedSquatVersions(defaultContentRoot()).find((entry) => entry.rung === 'squat-to-box-pause')!;
+    expect(archived.dossierVersion).toBeDefined();
+    training.registerArchivedCard(archived.card, async () => true, archived.dossier);
+    const original = cardSnapshot(archived.card);
+    const matching = await approvals.propose({ kind: 'exercise', itemId: original.itemId, content: original.content });
+    expect(training.decisionEvidence(matching)?.[0]).toMatchObject({
+      itemVersion: archived.itemVersion,
+      dossierMatchesCard: true,
+      dossier: { itemVersion: archived.dossierVersion },
+    });
+    expect((await training.dossiers.approved()).has(archived.rung)).toBe(false);
+
+    const replacement = { ...archived.card, contentHash: 'synthetic-other-archived-version' };
+    training.registerArchivedCard(replacement, async () => true, PLANK);
+    const changed = cardSnapshot(replacement);
+    const unmatched = await approvals.propose({ kind: 'exercise', itemId: changed.itemId, content: changed.content });
+    expect(changed.itemVersion).not.toBe(original.itemVersion);
+    expect(training.decisionEvidence(unmatched)?.[0]).toMatchObject({ itemVersion: changed.itemVersion, dossier: null });
   });
 });
 

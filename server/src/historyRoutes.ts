@@ -10,6 +10,7 @@ import { GENERATION_HEADER, requestGeneration } from './generation.js';
 import { evaluateSquatReadiness, type ReadinessFacts } from './squatReadiness.js';
 import type { SquatProofService } from './squatProof.js';
 import type { ReturnFlow } from './returnFlow.js';
+import { evidenceRange, trainingEvidence } from './trainingEvidence.js';
 
 /** Test fixture only: a live authority for complete occurrence order does not yet exist. */
 export type SyntheticSquatProof = { orderedRecordIds: string[]; safety: ReadinessFacts['safety'] };
@@ -25,6 +26,7 @@ export function registerHistoryRoutes(
     let result;
     try {
       if (requestGeneration(req.headers[GENERATION_HEADER]) !== currentGeneration()) return reply.code(409).send({ error: 'stale_generation' });
+      await history.restoreScheduledHistory(req.body);
       result = await history.submit(role, req.body);
       const id = req.body && typeof req.body === 'object' && 'id' in req.body ? req.body.id : null;
       if (returnFlow && role === 'keeper' && typeof id === 'string' && (result.ok || result.reason === 'duplicate')) await returnFlow.complete(id);
@@ -42,6 +44,54 @@ export function registerHistoryRoutes(
     return { sessions: await history.recent() };
   });
 
+  app.get<{ Params: { id: string } }>('/api/history/sessions/:id', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const role = await roles.roleFor(req.identity!.account);
+    if (role !== 'keeper' && role !== 'parent') return reply.code(403).send({ error: 'forbidden' });
+    const session = await history.sessionById(req.params.id);
+    return session ? { session } : reply.code(404).send({ error: 'not-found' });
+  });
+
+  app.get('/api/history/baselines', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const role = await roles.roleFor(req.identity!.account);
+    if (role !== 'keeper' && role !== 'parent') return reply.code(403).send({ error: 'forbidden' });
+    return { baselines: await history.baselines() };
+  });
+
+  app.get<{ Querystring: { card?: string } }>('/api/history/comparisons', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const role = await roles.roleFor(req.identity!.account);
+    if (role !== 'keeper' && role !== 'parent') return reply.code(403).send({ error: 'forbidden' });
+    const { card } = req.query;
+    if (card !== undefined && (typeof card !== 'string' || !/^[a-z0-9-]{1,64}$/.test(card))) {
+      return reply.code(400).send({ error: 'invalid-card' });
+    }
+    return history.comparisons(undefined, card);
+  });
+
+  app.get<{ Querystring: { start?: string } }>('/api/history/weekly', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const role = await roles.roleFor(req.identity!.account);
+    if (role !== 'keeper' && role !== 'parent') return reply.code(403).send({ error: 'forbidden' });
+    const summary = typeof req.query.start === 'string' ? await history.weekly(req.query.start) : null;
+    return summary ?? reply.code(400).send({ error: 'invalid-week' });
+  });
+
+  app.get<{ Querystring: { from?: string; through?: string } }>('/api/history/evidence', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (await roles.roleFor(req.identity!.account) !== 'parent') return reply.code(403).send({ error: 'forbidden' });
+    const range = evidenceRange(req.query.from, req.query.through);
+    if (!range) return reply.code(400).send({ error: 'invalid-range' });
+    if (!gate.beginWrite()) return reply.code(409).send({ error: 'reset-in-progress' });
+    try {
+      const packet = await trainingEvidence(history, range);
+      return packet ?? reply.code(503).send({ error: 'evidence-unavailable' });
+    } finally {
+      gate.endWrite();
+    }
+  });
+
   app.get('/api/history/squat-evidence', async (req, reply) => {
     reply.header('cache-control', 'no-store');
     const role = await roles.roleFor(req.identity!.account);
@@ -51,8 +101,8 @@ export function registerHistoryRoutes(
     try {
       if (await isPaused()) return { status: 'held' };
       if (readiness) {
-        const status = await (await readiness())?.status() ?? 'unknown';
-        return status === 'unknown' ? { status, detail: await history.squatEvidenceDetail() } : { status };
+        const result = await (await readiness())?.statusEvidence() ?? { status: 'unknown' as const, sources: [] };
+        return result.status === 'unknown' ? { ...result, detail: await history.squatEvidenceDetail() } : result;
       }
       const proof = await syntheticSquatProof?.();
       if (proof) {
@@ -67,7 +117,7 @@ export function registerHistoryRoutes(
         const versions = [...new Set(squat.flatMap((record) => record.cards.filter((card) => card.cardId === 'squat-to-box').map((card) => card.itemVersion)))];
         const approved = await Promise.all(versions.map((version) => cardApproved(version)));
         const status = evaluateSquatReadiness(ordered, { orderedHistoryComplete: true, safety: proof.safety, approvedCardVersions: new Set(versions.filter((_, i) => approved[i])) });
-        return status === 'unknown' ? { status, detail: await history.squatEvidenceDetail() } : { status };
+        return status === 'unknown' ? { status, detail: await history.squatEvidenceDetail() } : { status, sources: status === 'one-qualifying' || status === 'ready-for-parent' ? squat.slice(status === 'ready-for-parent' ? -2 : -1).map(({ id, date, title }) => ({ id, date, title })) : [] };
       }
       return { status: 'unknown', detail: await history.squatEvidenceDetail() };
     } catch {

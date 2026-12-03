@@ -5,7 +5,7 @@ import { DossierView } from './DossierScreens';
 
 type CardEvidence = {
   name: string; itemVersion: string; why: string; cautions: string[]; setup: string[];
-  needs: { all: string[]; any: string[][] } | null; dossier: Dossier | null;
+  needs: { all: string[]; any: string[][] } | null; dossier: Dossier | null; dossierMatchesCard?: boolean;
 };
 type Evidence = { itemVersion: string; dossier: Dossier | null; cards: CardEvidence[] | null };
 type State = { kind: 'loading' | 'error' } | { kind: 'ready'; evidence: Evidence };
@@ -16,7 +16,8 @@ function validCard(value: CardEvidence): boolean {
     && Array.isArray(value.setup) && value.setup.every((s) => typeof s === 'string')
     && (value.needs === null || (!!value.needs && Array.isArray(value.needs.all) && value.needs.all.every((s) => typeof s === 'string')
       && Array.isArray(value.needs.any) && value.needs.any.every((options) => Array.isArray(options) && options.every((s) => typeof s === 'string'))))
-    && (value.dossier === null || isDossier(value.dossier));
+    && (value.dossier === null || isDossier(value.dossier))
+    && (value.dossierMatchesCard === undefined || (typeof value.dossierMatchesCard === 'boolean' && value.dossier !== null));
 }
 
 /** A parent sees the request's own version, never a silently substituted snapshot. */
@@ -62,9 +63,10 @@ export function DecisionSupport({ request, fetchImpl, disabled = false, onSettle
   </section>;
 }
 
-function DossierSummary({ dossier, exact = false }: { dossier: Dossier; exact?: boolean }) {
+function DossierSummary({ dossier, exact = false, matchesCard = false }: { dossier: Dossier; exact?: boolean; matchesCard?: boolean }) {
   return <div>
-    {!exact && <p className="meta">This is the current dossier. It is separately versioned and not pinned to this request. We cannot verify that it matches.</p>}
+    {matchesCard && <p className="meta">This reviewed dossier is paired with this exercise version. Dossier approval is separate.</p>}
+    {!exact && !matchesCard && <p className="meta">This is the current dossier. It is separately versioned and not pinned to this request. We cannot verify that it matches.</p>}
     <p>{dossier.headline}</p>
     {dossier.why.length > 0 && <ul>{dossier.why.map((claim, i) => <li key={i}><ClaimText claim={claim} /></li>)}</ul>}
     {dossier.expect.length > 0 ? <ul>{dossier.expect.map((claim, i) => <li key={i}>{claim.label}: <ClaimText claim={claim} /></li>)}</ul> : <p>Expected gains are not recorded.</p>}
@@ -86,6 +88,6 @@ function CardSummary({ card }: { card: CardEvidence }) {
     <p>{card.setup.length ? `Setup: ${card.setup.join(' ')}` : 'Setup is not recorded for this version.'}</p>
     {card.needs && <p>{`Prerequisites: ${[...card.needs.all, ...card.needs.any.map((options) => options.join(' or '))].join(', ') || 'none recorded'}.`}</p>}
     {!card.needs && <p>Prerequisites are not recorded for this version.</p>}
-    {card.dossier ? <DossierSummary dossier={card.dossier} /> : <p>Version-matched dossier evidence is unavailable. Expected gains could not be verified.</p>}
+    {card.dossier ? <DossierSummary dossier={card.dossier} matchesCard={card.dossierMatchesCard} /> : <p>Version-matched dossier evidence is unavailable. Expected gains could not be verified.</p>}
   </section>;
 }

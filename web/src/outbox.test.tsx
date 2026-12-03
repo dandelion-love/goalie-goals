@@ -268,7 +268,7 @@ describe('a session done offline (AC1, AC3)', () => {
       itemVersion: SESSION.itemVersion,
       outcome: 'done',
       instanceId: s.posts[0].body.instanceId,
-      cards: [{ cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 2, cues: [1], timerSets: [
+      cards: [{ cardId: 'plank', itemVersion: PLANK.itemVersion, setsDone: 2, cues: [1], setFeedback: [{ set: 1, cueId: 1 }], timerSets: [
         { set: 1, side: 1, elapsedSeconds: 0, status: 'ended-early' },
         { set: 2, side: 1, elapsedSeconds: 0, status: 'ended-early' },
       ] }],

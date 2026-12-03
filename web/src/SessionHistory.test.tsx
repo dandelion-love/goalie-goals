@@ -64,7 +64,65 @@ const SESSIONS: HistorySession[] = [
   },
 ];
 
+describe('starting references', () => {
+  it.each([false, true])('shows versioned counts and opens the original source for parent=%s', async (parent) => {
+    const source: HistorySession = { ...SESSIONS[0], id: 'original', cards: [{ ...SESSIONS[0].cards[1], itemVersion: 'bridge-v1', counted: true, actualCounts: [
+      { set: 1, side: 1, value: 8, unit: 'reps', enteredBy: 'keeper' },
+      { set: 2, side: 1, value: 12, unit: 'reps', enteredBy: 'keeper' },
+    ] }] };
+    const fetchImpl = (async (input: RequestInfo | URL) => String(input) === '/api/history/baselines'
+      ? json({ baselines: [{ cardId: 'glute-bridge', itemVersion: 'bridge-v1', source: 'keeper', unit: 'reps', set: 1, side: 1, recordId: 'original', sourceSession: source }, { cardId: 'glute-bridge', itemVersion: 'bridge-v1', source: 'keeper', unit: 'reps', set: 2, side: 1, recordId: 'original', sourceSession: source }] })
+      : json({ sessions: [] })) as typeof fetch;
+    render(<SessionHistory parent={parent} fetchImpl={fetchImpl} />);
+    fireEvent.click(await screen.findByText('Glute bridge'));
+    expect(screen.getByText(/Set 1: 8 reps \(keeper entered\) — Jan 7/)).toBeTruthy();
+    expect(screen.getByText(/Set 2: 12 reps \(keeper entered\) — Jan 7/)).toBeTruthy();
+    fireEvent.click(screen.getAllByText(/Jan 7: Strong middle, Done/)[0]);
+    expect(screen.getAllByText('Glute bridge: 2 of 2 sets, target 12 reps').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Source session unavailable; evidence cannot be verified.')).toBeNull();
+  });
+});
+
+describe('weekly summary', () => {
+  it('separates activity, keeper-entered work and timer evidence', async () => {
+    const fetchImpl = (async (input: RequestInfo | URL) => String(input).startsWith('/api/history/weekly?')
+      ? json({ activity: { sessions: 2, finished: 1, stopped: 1 }, work: { reps: 20, contacts: 0, efforts: 0 }, evidence: { completedTimers: 2, earlyTimers: 1, unavailableCards: 1, partialCards: 2 } })
+      : json({ sessions: [], baselines: [] })) as typeof fetch;
+    render(<SessionHistory fetchImpl={fetchImpl} />);
+    fireEvent.click(screen.getByText("This week's recorded practice"));
+    expect(await screen.findByText('Activity: 2 recorded sessions; 1 finished and 1 stopped.')).toBeTruthy();
+    expect(screen.getByText('Keeper-entered work: 20 reps, 0 contacts, 0 efforts.')).toBeTruthy();
+    expect(screen.getByText(/Evidence: 2 completed timers, 1 ended early, 1 exercise records without usable evidence, 2 with partial coverage/)).toBeTruthy();
+  });
+});
+
+describe('partial starting references', () => {
+  it('labels an incomplete source without inferring the missing set', async () => {
+    const source: HistorySession = { ...SESSIONS[1], id: 'partial-session', cards: [{ ...SESSIONS[0].cards[1], itemVersion: 'bridge-v1', setsDone: 1, counted: true, actualCounts: [
+      { set: 1, side: 1, value: 8, unit: 'reps', enteredBy: 'keeper' },
+    ] }] };
+    const fetchImpl = (async (input: RequestInfo | URL) => String(input) === '/api/history/baselines'
+      ? json({ baselines: [{ cardId: 'glute-bridge', itemVersion: 'bridge-v1', source: 'keeper', unit: 'reps', set: 1, side: 1, recordId: source.id, sourceSession: source }] })
+      : json({ sessions: [] })) as typeof fetch;
+    render(<SessionHistory fetchImpl={fetchImpl} />);
+    fireEvent.click(await screen.findByText('Glute bridge'));
+    expect(screen.getByText('Some source sessions are partial or missing observations; unrecorded work remains unknown.')).toBeTruthy();
+  });
+});
+
 describe('squat evidence', () => {
+  it('labels set-specific feedback and leaves older cues unattributed', async () => {
+    const session = { ...SESSIONS[0], cards: [SESSIONS[0].cards[0], {
+      ...SESSIONS[0].cards[1], itemVersion: 'bridge-reviewed',
+      setFeedback: [{ set: 2, cueId: 1, cueText: 'Ribs down', source: 'session-feedback' as const }],
+    }] };
+    render(<SessionHistory fetchImpl={(async () => json({ sessions: [session] })) as typeof fetch} />);
+    fireEvent.click((await screen.findByText(/Jan 7: Strong middle/)).closest('summary')!);
+    expect(screen.getByText('Set 2 session feedback: Ribs down.')).toBeTruthy();
+    expect(screen.getByText('No feedback recorded for set 1.')).toBeTruthy();
+    expect(screen.getByText('Set unknown.')).toBeTruthy();
+    expect(screen.queryByText('Looked good: Ribs down.')).toBeNull();
+  });
   it('distinguishes timer completion, early end, and unrecorded physical side', async () => {
     const sample: HistorySession = { ...SESSIONS[0], cards: [
       { ...SESSIONS[0].cards[0], work: '20 s hold each side', timed: true, timerSets: [

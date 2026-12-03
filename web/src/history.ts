@@ -14,6 +14,7 @@ export interface HistoryCard {
   goodCount: number;
   /** The cues rated good, looked up by id against the card version on the server. */
   goodCues: string[];
+  setFeedback?: { set: number; cueId: number; cueText: string | null; source: 'session-feedback' }[];
   itemVersion?: string;
   squatSets?: ({ actualReps: number; clean: boolean; revision: number } | null)[];
   counted?: boolean;

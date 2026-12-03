@@ -13,11 +13,11 @@ type TradingCardProps = {
   headerAction?: ReactNode; badge?: ReactNode; children?: ReactNode; footerContent?: ReactNode;
   hideChrome?: boolean;
   backFace?: ReactNode;
-  persistentContent?: ReactNode;
+  persistentContent?: ReactNode; notice?: ReactNode;
 };
 
 /** One portrait frame for collection cards and their detail heroes. */
-export function TradingCard({ name, kind, state, level, series, summary, requirements, footer, locked = false, factLabel = 'Builds', artwork, fallbackArtwork, artworkAlt, onOpen, buttonRef, headerAction, badge, children, footerContent, hideChrome = false, backFace, persistentContent }: TradingCardProps) {
+export function TradingCard({ name, kind, state, level, series, summary, requirements, footer, locked = false, factLabel = 'Builds', artwork, fallbackArtwork, artworkAlt, onOpen, buttonRef, headerAction, badge, children, footerContent, hideChrome = false, backFace, persistentContent, notice }: TradingCardProps) {
   const [failed, setFailed] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const rank = rankForRung(level);
@@ -26,6 +26,7 @@ export function TradingCard({ name, kind, state, level, series, summary, require
   return <article className={`trading-card${backFace && !locked ? ' trading-card-flippable' : ''}`} data-kind={kind} data-level={level}>
     <div className="trading-card-inner">
       <header className={`trading-card-nameplate${headerAction ? ' with-back' : ''}`}>{headerAction}<h3>{name}</h3>{badge ?? (rank ? <span className="trading-card-stage" data-rank={rank.name} role="img" aria-label={`${rank.name}, level ${rank.rung}`}><span>{rank.rung}</span></span> : kind === 'Equipment' ? <span className="trading-card-stage trading-card-gear" role="img" aria-label="Equipment"><SettingsIcon aria-hidden="true" /></span> : null)}{backFace && !locked && <IconButton className="trading-card-flip" aria-label={`${flipped ? 'Show front of' : 'Show muscles worked for'} ${name}`} aria-pressed={flipped} onClick={() => setFlipped((value) => !value)}><FlipIcon /></IconButton>}</header>
+      {notice}
       {flipped && backFace ? <div className="trading-card-face-back">{backFace}</div> : <>
       <div className="trading-card-art" aria-hidden={artworkAlt ? undefined : true}>
         {image ? <img src={image} alt={artworkAlt ?? ''} onError={() => setFailed((n) => n + 1)} /> : <span className="trading-card-back">{series ?? kind}{locked && <small>Locked</small>}<span className="sr-only">Artwork unavailable</span></span>}

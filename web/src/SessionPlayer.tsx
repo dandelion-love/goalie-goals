@@ -18,6 +18,7 @@ import {
 import type { Card, Session, SessionResult } from './training';
 import { useWakeLock, type WakeLockController } from './wakeLock';
 import { FinishProgressView } from './ProgressPanel';
+import { NextSquatGuidance } from './NextSquatGuidance';
 import { SEE_SOMEONE } from './PainScreens';
 import type { FinishProgressState } from './progress';
 import { CueContext, usePlayerSound, useStateCues } from './sound';
@@ -51,7 +52,7 @@ export interface SessionPlayerProps {
   /** Shown on the finish screen after "Something hurts": the pain report form. */
   hurtForm?: ReactNode;
   /** Leave the finish screen. */
-  onExit: () => void;
+  onExit: (destination?: 'tree') => void;
 }
 
 /** The figure is version-bound. A fragment requests motion; the same approved SVG holds stills. */
@@ -157,7 +158,9 @@ export function SessionPlayer({
         progress={progress}
         hurtForm={hurtForm}
         soundToggle={soundToggle}
-        onExit={onExit}
+        onExit={() => onExit()}
+        onProgression={state.outcome === 'done' ? () => onExit('tree') : undefined}
+        nextSquat={state.outcome === 'done' && session.cards.some((card) => card.id === 'squat-to-box') ? <NextSquatGuidance fetchImpl={fetchImpl} refresh={typeof progress === 'object' && progress !== null ? 1 : 0} /> : undefined}
         // Done is the one celebration. A stop or "Something hurts" gets a calm crossfade; the
         // Resume window closing changes nothing on screen, so nothing moves.
         enter={state.outcome === 'done' ? 'celebrate' : state.outcome === 'hurt' ? 'calm' : 'none'}
@@ -402,6 +405,7 @@ function CardStep({
   }, [card.id, fetchImpl]);
   const p = state.phase;
   const { dose } = card;
+  const pauseFigure = card.id === 'squat-to-box-pause' ? collectionArtwork[card.id] : undefined;
   const sideText = dose.per_side && p.kind === 'work' ? `, side ${p.side} of 2` : '';
   // Story 112 AC2: the set's one cue, large, right above its timer or counter.
   const cue = p.kind === 'work' ? cueForSet(card, p.set) : p.kind === 'ready' ? cueForSet(card, 1) : null;
@@ -518,7 +522,24 @@ function CardStep({
       <div className="player-main practice-card">
         <TradingCard kind="Exercise" name={card.name} level={rung?.rung} series={rung?.ladder} artwork={motionFigure ?? collectionArtwork[card.id]} fallbackArtwork={card.figureUrl} artworkAlt={`Current move: ${card.name}`} hideChrome headerAction={<button ref={instructionsButton} type="button" className="secondary session-control practice-instructions-toggle" aria-label={instructionsOpen ? 'Close instructions' : 'See instructions'} aria-expanded={instructionsOpen} aria-controls={instructionsId} onClick={() => { if (!instructionsOpen && p.kind === 'work' && dose.kind === 'hold') setResumeAfterInstructions(true); setInstructionsOpen((open) => !open); }}>{instructionsOpen ? 'Close' : 'How to'}</button>} backFace={focus ? <FocusCardBack name={card.name} focus={focus} /> : undefined} persistentContent={<div className="practice-card-content"><p className="dose">{`${card.doseText}${dose.tempo ? `. Tempo: ${dose.tempo}.` : '.'}`}</p>
           <fieldset className="practice-control-group" disabled={instructionsOpen}><legend className="sr-only">Set controls</legend><div className="player-controls">{controls}</div></fieldset>
-          <section className="practice-instructions" id={instructionsId} hidden={!instructionsOpen} aria-label={`${card.name} instructions`}>{instructionsOpen && <><button type="button" className="primary session-control" onClick={() => { setInstructionsOpen(false); requestAnimationFrame(() => instructionsButton.current?.focus()); }}>Done, return to set</button><p>Set controls and any timer are paused while you read.</p><DrillFigure card={card} still /><h2>Steps</h2><ol>{card.steps.map((step, index) => <li key={`${index}:${step}`}>{step}</li>)}</ol><h2>Stop if</h2><ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul></>}</section>
+          <section className="practice-instructions" id={instructionsId} hidden={!instructionsOpen} aria-label={`${card.name} instructions`}>
+            {instructionsOpen && <>
+              <button type="button" className="primary session-control" onClick={() => { setInstructionsOpen(false); requestAnimationFrame(() => instructionsButton.current?.focus()); }}>Done, return to set</button>
+              {pauseFigure ? (
+                <figure className="drill-figure practice-pause-figure">
+                  <img src={pauseFigure} alt="Keeper holding the squat just above a box" />
+                  <figcaption>Pause above box</figcaption>
+                </figure>
+              ) : <>
+                <p>Set controls and any timer are paused while you read.</p>
+                <DrillFigure card={card} still />
+              </>}
+              <h2>Steps</h2>
+              <ol>{card.steps.map((step, index) => <li key={`${index}:${step}`}>{step}</li>)}</ol>
+              <h2>Stop if</h2>
+              <ul>{card.stopIf.map((step) => <li key={step}>{step}</li>)}</ul>
+            </>}
+          </section>
           <details className="practice-safety"><summary>When to stop</summary><ul>{card.stopIf.map((s) => <li key={s}>{s}</li>)}</ul></details></div>} />
       </div>
       <details className="player-side">
@@ -668,6 +689,8 @@ function FinishScreen({
   soundToggle,
   onResume,
   onExit,
+  onProgression,
+  nextSquat,
   enter = 'none',
 }: {
   enter?: 'celebrate' | 'calm' | 'none';
@@ -678,6 +701,8 @@ function FinishScreen({
   soundToggle?: ReactNode;
   onResume?: () => void;
   onExit: () => void;
+  onProgression?: () => void;
+  nextSquat?: ReactNode;
 }) {
   const { title, body } = FINISH[outcome];
   const unique = [...new Set(praised)];
@@ -738,6 +763,9 @@ function FinishScreen({
       )}
       {rest && (
         <>
+          {outcome === 'done' && <p>You showed up and completed your practice.</p>}
+          {nextSquat}
+          {onProgression && <button type="button" className="secondary session-control wide" onClick={onProgression}>Explore progression</button>}
           <FinishProgressView progress={progress} celebrate={enter === 'celebrate'} />
           {soundToggle}
           <button type="button" className="primary session-control wide" onClick={onExit}>

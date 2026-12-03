@@ -169,7 +169,7 @@ function OfflineNotice({ role, onRetry }: { role: Role | null; onRetry: () => vo
       <p>
         {role === 'parent'
           ? "You're offline. Approvals need a connection."
-          : "You're offline. Today's session and the pause still work on this device."}
+          : "You're offline. You can still pause training. Some sessions need a connection to start."}
       </p>
       <button type="button" className="secondary" onClick={onRetry}>
         Retry
